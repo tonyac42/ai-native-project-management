@@ -1,0 +1,8 @@
+# Copy to config/project-map.yaml (gitignored) and edit. Used by: pm import --profile brain --project-map ...
+aliases:                         # raw project string in a ticket -> slug
+  "new repo (my-app)": my-app
+projects:                        # slug -> display title and optional module
+  my-app:
+    title: "My app"
+    module: software             # a module id, or omit for the generic core
+    project_type: autopilot

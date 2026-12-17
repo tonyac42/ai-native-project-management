@@ -1,0 +1,30 @@
+module_format: "1.0"
+id: software
+title: "Software"
+version: "0.1.0"
+description: "Waterfall chunks inside a loop: scope one feature, run the stages in order, keep a running narrative, then take the next feature."
+trust: data-only
+provides:
+  project_types:
+    - id: autopilot
+      title: "Feature loop"
+      default_method: waterfall-loop
+      item_kinds: [feature, bug, chore]
+      stages:
+        - {id: planning, title: "Planning", gate: human, space: problem, exit: ["Feature scoped", "Acceptance criteria written"]}
+        - {id: development, title: "Development", space: solution, exit: ["Feature implemented", "Narrative updated"]}
+        - {id: code-review, title: "Code review", exit: ["Review notes resolved"]}
+        - {id: testing, title: "Testing", exit: ["Tests pass", "Edge cases listed"]}
+        - {id: security-audit, title: "Security audit", exit: ["Audit script run", "Findings triaged"]}
+        - {id: documentation, title: "Documentation", exit: ["Docs match behaviour"]}
+        - {id: push, title: "Push between servers", gate: human, exit: ["Human approves the release"]}
+  methods:
+    - id: waterfall-loop
+      title: "Waterfall chunks in a loop"
+      discipline: project-management
+      notes: "Stages run in order inside one chunk; toggle between projects only between chunks."
+  task_types:
+    - {id: deep-work, title: "Deep work", effectivity_default: high}
+    - {id: review, title: "Review", effectivity_default: medium}
+  prompts:
+    - {id: feature-request, purpose: "Scope one feature", status: draft}

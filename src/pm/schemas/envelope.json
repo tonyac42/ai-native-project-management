@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/pm-format/1.0/envelope.json",
+  "title": "PM record envelope",
+  "type": "object",
+  "required": ["pm_format", "type", "id", "source", "created", "updated"],
+  "properties": {
+    "pm_format": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$" },
+    "type": { "enum": ["project", "item", "gate", "question", "decision", "note", "artifact", "prompt", "dialogue", "run", "bundle"] },
+    "id": { "type": "string", "minLength": 1 },
+    "ref": { "type": "string", "pattern": "^[a-z][a-z0-9-]*:[a-z]+/.+$" },
+    "title": { "type": "string" },
+    "source": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "created": { "type": "string" },
+    "updated": { "type": "string" },
+    "external_ids": { "type": "object", "additionalProperties": { "type": "string" } },
+    "links": {
+      "type": "array",
+      "items": { "type": "object", "required": ["rel", "ref"], "properties": { "rel": { "type": "string" }, "ref": { "type": "string" } } }
+    }
+  },
+  "patternProperties": { "^x-[a-z][a-z0-9-]*$": { "type": "object" } },
+  "additionalProperties": true
+}

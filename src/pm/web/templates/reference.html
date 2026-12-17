@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Interface reference{% endblock %}
+{% block content %}
+<div style="margin-top:1.6rem"><h1>Interface reference</h1>
+<p class="caption">Every action in this interface has a command and an API route. The lists below are generated from the running program, so they cannot drift from it.</p></div>
+
+<h2>Agent contract</h2>
+<pre>- Record work with the pm CLI, or POST to /api/v1.
+- Items are always created ready:false. Agents never set ready:true, never move an item to done,
+  never approve a gate and never apply an import. Those return exit code 4 or HTTP 403.
+- Move finished work to review and add a log line saying what changed and how to verify it.
+- Set PM_ACTOR (CLI) or the X-PM-Actor header (API) so your work is attributed.
+- Run a dry run first: pm import &lt;bundle&gt; --json
+- Never put secrets in a record.</pre>
+
+<div class="grid2">
+<div>
+<h2>JSON API</h2>
+<div class="scroll"><table><thead><tr><th>Method</th><th>Path</th></tr></thead><tbody>
+{% for m, path in api %}<tr class="plate"><td class="mono">{{ m }}</td><td class="mono">{{ path }}</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="caption">Responses use the envelope <span class="mono">{"ok": true, "data": ..., "warnings": []}</span>. Errors use <span class="mono">{"ok": false, "error": {"code", "message", "hint"}}</span>. The interactive description is at <a href="/api/docs">/api/docs</a>.</p>
+<pre>curl -s localhost:8095/api/v1/projects
+curl -s -X POST localhost:8095/api/v1/items \
+  -H 'content-type: application/json' -H 'x-pm-actor: my-agent' \
+  -d '{"project":"example-project","title":"Write tests"}'</pre>
+</div>
+<div>
+<h2>Command line</h2>
+<div class="scroll"><table><thead><tr><th>Command</th><th>Purpose</th></tr></thead><tbody>
+{% for c, h in cli %}<tr class="plate"><td class="mono">{{ c }}</td><td>{{ h }}</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="caption">Add <span class="mono">--json</span> to any command. Inside the container: <span class="mono">docker exec -i pm-app pm status --json</span>.</p>
+<h3>Exit codes</h3>
+<pre>{% for k, v in exits.items() %}{{ k }}  {{ v }}
+{% endfor %}</pre>
+</div>
+</div>
+{% endblock %}

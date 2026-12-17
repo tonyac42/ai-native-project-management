@@ -1,0 +1,36 @@
+# Run with:  docker compose up -d --build
+# Reads host-specific values from a gitignored .env (see .env.example). Nothing here is machine-specific.
+services:
+  pm-app:
+    build:
+      context: .
+      args:
+        APP_UID: "1000"
+    image: pm-app:0.1
+    container_name: pm-app
+    restart: unless-stopped
+    user: "1000:1000"
+    environment:
+      PM_DATA_DIR: /data
+      PM_REQUIRE_SENTINEL: "1"
+      PM_REQUIRE_SEPARATE_FS: "1"
+    volumes:
+      # One volume only: the app's own data folder on external storage. Never the storage root.
+      - ${PM_HOST_DATA_DIR:?set PM_HOST_DATA_DIR in .env}:/data
+    ports:
+      # Loopback only by default. Do not bind 0.0.0.0: the app has no login of its own.
+      - "${PM_HOST_BIND:-127.0.0.1}:${PM_HOST_PORT:-8095}:8080"
+    networks:
+      - tier3
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  tier3:
+    external: true
+    name: ${PM_DOCKER_NETWORK:-tier3_private}

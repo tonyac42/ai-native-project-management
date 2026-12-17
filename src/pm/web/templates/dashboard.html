@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Bridge{% endblock %}
+{% block content %}
+<h2>Awaiting you</h2>
+{% if gates %}
+<div class="scroll"><table>
+  <thead><tr><th>Gate</th><th>Project</th><th>Request</th><th>Phase</th><th></th></tr></thead>
+  <tbody>
+  {% for g in gates %}
+  <tr class="plate">
+    <td class="mono">{{ g.id }}</td>
+    <td><a href="/project/{{ g.project }}">{{ g.project }}</a></td>
+    <td>{{ g.title }}</td>
+    <td>{{ g.stage or "none" }}</td>
+    <td>
+      <form class="inline" method="post" action="/gate/{{ g.id }}/approve"><button class="act primary">Approve</button></form>
+      <form class="inline" method="post" action="/gate/{{ g.id }}/reject"><button class="act">Reject</button></form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}
+<p class="empty">No gate is waiting for a decision.</p>
+{% endif %}
+
+{% if waiting %}
+<h3>Items that need a human look ({{ waiting_total }})</h3>
+<div class="scroll"><table>
+  <thead><tr><th>Ref</th><th>Item</th><th>Project</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for i in waiting %}
+  <tr class="plate">
+    <td class="mono">{{ i.ref }}</td>
+    <td>{{ i.title }}</td>
+    <td><a href="/project/{{ i.project }}">{{ i.project }}</a></td>
+    <td><span class="badge {{ 'alt' if i.status == 'review' else 'quiet' }}">{{ status_label[i.status] }}</span></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+
+<h2>Projects</h2>
+<p class="caption">Each project belongs to a module or to the generic core. The phase shown is the project's current phase; a gate is a point where a human must decide before work moves on.</p>
+<div class="scroll"><table>
+  <thead><tr><th>Project</th><th>Module</th><th>Phase</th>
+    {% for s in statuses %}<th class="num">{{ status_label[s] }}</th>{% endfor %}
+    <th class="num">Ready</th><th class="num">Gates</th></tr></thead>
+  <tbody>
+  {% for p in projects %}
+  <tr class="plate">
+    <td><a href="/project/{{ p.id }}">{{ p.title }}</a><br><span class="mono caption">{{ p.id }}</span></td>
+    <td>{% if p.module_title %}<span class="badge cartouche">{{ p.module_title }}</span>{% else %}<span class="badge quiet">Core</span>{% endif %}</td>
+    <td>{{ p.stage_title }}</td>
+    {% for s in statuses %}<td class="num">{{ p.counts[s] or "" }}</td>{% endfor %}
+    <td class="num">{{ p.ready_count or "" }}</td>
+    <td class="num">{{ p.pending_gates or "" }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="{{ 5 + statuses|length }}" class="empty">No projects exist. Create one with pm project new, or import a bundle.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endblock %}

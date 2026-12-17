@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Interchange{% endblock %}
+{% block content %}
+<div style="margin-top:1.6rem"><h1>Interchange</h1>
+<p class="caption">One record is one Markdown file with YAML front matter, or the same fields as a JSON object. Import is always a dry run first, and an import can never mark an item ready.</p></div>
+
+<h2>Import</h2>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<form method="post" action="/interchange">
+  <label for="bundle" class="caps">Paste a bundle: JSON lines, a JSON array, or a fenced pm-bundle block</label>
+  <textarea id="bundle" name="bundle" spellcheck="false" placeholder='{"pm_format":"1.0","type":"item","id":"x-1","source":"duet","project":"example-project","title":"A task","kind":"task","status":"backlog","ready":false,"created":"2026-01-01","updated":"2026-01-01"}'>{{ text }}</textarea>
+  <div class="row">
+    <button class="act" name="action" value="dry-run">Dry run</button>
+    <button class="act primary" name="action" value="apply">Apply import</button>
+    <span class="caption">Apply is a human action and is refused for agents on the CLI and the API.</span>
+  </div>
+</form>
+
+{% if result %}
+<h3>{{ 'Applied' if result.applied_mode else 'Dry run result' }}</h3>
+<p class="mono">create {{ result.counts.create }} · update {{ result.counts.update }} · skip {{ result.counts.skip }} · invalid {{ result.counts.invalid }}</p>
+{% if result.errors %}<pre>{% for e in result.errors %}record {{ e.index }} {{ e.ref or '' }}: {{ e.errors | join('; ') }}
+{% endfor %}</pre>{% endif %}
+{% if result.operations %}<div class="scroll"><table><thead><tr><th>Action</th><th>Ref</th><th>Changed</th></tr></thead><tbody>
+  {% for o in result.operations[:60] %}<tr class="plate"><td>{{ o.action }}</td><td class="mono">{{ o.ref }}</td><td class="mono caption">{{ (o.changed or []) | join(', ') }}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+{% endif %}
+
+<h2>Export</h2>
+<p class="caption">A bundle is a header line followed by one record per line. It can be re-imported on any machine that reads format 1.x.</p>
+<div class="scroll"><table><thead><tr><th>Project</th><th>Download</th></tr></thead><tbody>
+{% for slug in projects %}<tr class="plate"><td>{{ slug }}</td><td><a href="/export/{{ slug }}.jsonl">{{ slug }}.pm-bundle.jsonl</a> · <a href="/api/v1/export?project={{ slug }}&format=json">JSON</a></td></tr>
+{% else %}<tr><td colspan="2" class="empty">No project exists to export.</td></tr>{% endfor %}
+</tbody></table></div>
+
+<h2>Format at a glance</h2>
+<div class="grid2">
+  <div>
+    <h3>Envelope, every record</h3>
+    <pre>pm_format: "1.0"
+type: {{ types | join(" | ") }}
+id: stable id within its namespace
+source: producing app (pm, brain, ...)
+created, updated: ISO 8601
+external_ids: {brain: "0042"}
+links: [{rel, ref}]
+x-&lt;namespace&gt;: extension data</pre>
+    <p class="caption">Unknown fields are kept. An unknown major version is rejected, never guessed.</p>
+  </div>
+  <div>
+    <h3>Rules</h3>
+    <pre>upsert key: source + external_ids[source]
+dry run: default; apply is human-only
+ready:    forced false on import
+history:  imported statuses are kept, flagged
+deletes:  an import never deletes</pre>
+    <p class="caption">Schemas: {{ schemas | join(", ") }}. Print one with <span class="mono">pm schema print item</span> or GET <span class="mono">/api/v1/schema/item</span>.</p>
+  </div>
+</div>
+{% endblock %}

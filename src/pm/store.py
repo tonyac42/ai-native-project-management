@@ -1,0 +1,358 @@
+"""File store with a rebuildable SQLite index.
+
+Files (Markdown with front matter) are the source of truth. The SQLite index under
+<data>/index/ is a cache: `reindex()` rebuilds it from the files at any time.
+"""
+
+import fcntl
+import json
+import os
+import sqlite3
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import FORMAT_VERSION
+from . import records
+from .errors import Actor, PMError
+from .modules import Registry, default_paths
+
+ITEM_STATUSES = ["backlog", "needs-input", "in-progress", "review", "done", "dropped"]
+SETTABLE = {
+    "title", "status", "priority", "assignee", "ready", "human-required", "blocked", "stage", "tags", "due",
+    "estimate", "kind", "task_type", "effectivity", "space", "depends_on", "body",
+}
+SENTINEL = ".pm-sentinel"
+_COLS = {"type", "project", "source", "status", "ready", "rid"}
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class Store:
+    def __init__(self, data_dir: str | os.PathLike | None = None, registry: Registry | None = None):
+        self.root = Path(data_dir or os.environ.get("PM_DATA_DIR") or "pm-data").resolve()
+        self.ws = self.root / "workspace"
+        self.index_path = self.root / "index" / "pm.sqlite"
+        self.registry = registry or Registry(self._module_paths())
+
+    def _module_paths(self) -> list[Path]:
+        paths = default_paths()
+        user = self.root / "modules"
+        return paths + ([user] if user not in paths else [])
+
+    # ---------- storage guard ----------
+    def storage_check(self) -> dict:
+        sentinel = (self.root / SENTINEL).exists()
+        separate = None
+        if self.root.exists():
+            separate = os.stat(self.root).st_dev != os.stat("/").st_dev
+        return {"data_dir": str(self.root), "sentinel": sentinel, "separate_filesystem": separate}
+
+    def guard(self) -> None:
+        chk = self.storage_check()
+        if os.environ.get("PM_REQUIRE_SENTINEL") == "1" and not chk["sentinel"]:
+            raise PMError("STORAGE_GUARD", "The storage sentinel is missing, so the data directory may not be the real drive.",
+                          "Check the mount, then run: pm init --confirm-storage")
+        if os.environ.get("PM_REQUIRE_SEPARATE_FS") == "1" and chk["separate_filesystem"] is False:
+            raise PMError("STORAGE_GUARD", "The data directory shares a filesystem with the container root.",
+                          "Mount the external drive before starting the app.")
+
+    def init(self, confirm: bool = False) -> dict:
+        if not confirm:
+            raise PMError("USAGE", "Initialising storage needs --confirm-storage.",
+                          "Verify the mount first, then pass --confirm-storage.")
+        for d in (self.ws, self.root / "events", self.root / "index", self.root / "config"):
+            d.mkdir(parents=True, exist_ok=True)
+        s = self.root / SENTINEL
+        if not s.exists():
+            s.write_text("pm-app data directory sentinel\n")
+        self.reindex()
+        return self.storage_check()
+
+    # ---------- index ----------
+    def _conn(self) -> sqlite3.Connection:
+        self.index_path.parent.mkdir(parents=True, exist_ok=True)
+        c = sqlite3.connect(self.index_path, timeout=15)
+        c.row_factory = sqlite3.Row
+        c.execute("PRAGMA journal_mode=WAL")
+        c.execute(
+            "CREATE TABLE IF NOT EXISTS records (ref TEXT PRIMARY KEY, type TEXT, project TEXT, rid TEXT, source TEXT,"
+            " status TEXT, ready INTEGER, path TEXT, updated TEXT, data TEXT)"
+        )
+        c.execute("CREATE INDEX IF NOT EXISTS ix_type_project ON records(type, project)")
+        return c
+
+    def _upsert(self, c: sqlite3.Connection, rec: dict, path: Path) -> None:
+        c.execute(
+            "INSERT OR REPLACE INTO records VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (rec["ref"], rec["type"], rec.get("project") or (rec["id"] if rec["type"] == "project" else None), rec["id"],
+             rec.get("source"), rec.get("status"), 1 if rec.get("ready") else 0, str(path.relative_to(self.ws)),
+             rec.get("updated"), json.dumps(rec, default=str)),
+        )
+
+    def reindex(self) -> int:
+        self.ws.mkdir(parents=True, exist_ok=True)
+        c = self._conn()
+        n = 0
+        with c:
+            c.execute("DELETE FROM records")
+            for p in sorted(self.ws.rglob("*.md")):
+                try:
+                    rec = records.parse(p.read_text(encoding="utf-8"))
+                    if "type" not in rec or "id" not in rec:
+                        continue
+                    rec["id"] = str(rec["id"])
+                    rec["ref"] = records.ref_of(rec)
+                    self._upsert(c, rec, p)
+                    n += 1
+                except Exception:
+                    continue
+        c.close()
+        return n
+
+    # ---------- reads ----------
+    def get(self, ref: str) -> dict | None:
+        c = self._conn()
+        row = c.execute("SELECT data FROM records WHERE ref=?", (ref,)).fetchone()
+        c.close()
+        return json.loads(row["data"]) if row else None
+
+    def query(self, type: str, **where) -> list[dict]:
+        sql, args = "SELECT data FROM records WHERE type=?", [type]
+        for k, v in where.items():
+            if v is None:
+                continue
+            if k not in _COLS:
+                raise PMError("USAGE", f"Cannot filter by {k}.")
+            sql += f" AND {k}=?"
+            args.append(int(v) if k == "ready" else v)
+        c = self._conn()
+        rows = [json.loads(r["data"]) for r in c.execute(sql + " ORDER BY source, rid", args)]
+        c.close()
+        return rows
+
+    def project(self, slug: str) -> dict:
+        p = self.get(f"pm:project/{slug}") or next((x for x in self.query("project") if x["id"] == slug), None)
+        if not p:
+            raise PMError("NOT_FOUND", f"No project named {slug}.", "List projects with: pm project list")
+        return p
+
+    def find_item(self, key: str) -> dict:
+        """Accept a full ref ('brain:item/0014') or a bare id ('0014', unique across sources)."""
+        if ":" in key:
+            rec = self.get(key)
+            if rec:
+                return rec
+        else:
+            hits = [i for i in self.query("item") if i["id"] == key.zfill(4 if key.isdigit() else 0)]
+            if len(hits) == 1:
+                return hits[0]
+            if len(hits) > 1:
+                raise PMError("CONFLICT", f"Id {key} exists in several sources.", "Use the full ref, for example pm:item/" + key)
+        raise PMError("NOT_FOUND", f"No item {key}.", "List items with: pm item list")
+
+    # ---------- writes ----------
+    def _lock(self):
+        self.ws.mkdir(parents=True, exist_ok=True)
+        fh = open(self.ws / ".lock", "a+")
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        return fh
+
+    def next_id(self, kind: str, prefix: str = "", width: int = 4) -> str:
+        fh = self._lock()
+        try:
+            f = self.ws / ".counters.json"
+            data = json.loads(f.read_text()) if f.exists() else {}
+            n = int(data.get(kind, 0)) + 1
+            data[kind] = n
+            records.atomic_write(f, json.dumps(data))
+            return f"{prefix}{n:0{width}d}"
+        finally:
+            fh.close()
+
+    def _path_for(self, rec: dict) -> Path:
+        t = rec["type"]
+        if t == "project":
+            return self.ws / "projects" / rec["id"] / "project.md"
+        slug = records.slugify(rec.get("title") or rec["id"])
+        stem = f"{rec['id']}-{slug}" if rec.get("source", "pm") == "pm" else f"{rec['source']}-{rec['id']}-{slug}"
+        if t in ("item", "gate", "question"):
+            return self.ws / "projects" / (rec.get("project") or "_unassigned") / f"{t}s" / f"{stem}.md"
+        return self.ws / f"{t}s" / f"{stem}.md"
+
+    def event(self, actor: Actor, action: str, ref: str | None = None, detail=None) -> str:
+        eid = f"evt-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:4]}"
+        line = {"id": eid, "ts": now(), "actor": actor.name, "class": actor.cls, "via": actor.via, "action": action,
+                "ref": ref, "detail": detail}
+        d = self.root / "events"
+        d.mkdir(parents=True, exist_ok=True)
+        with open(d / f"{datetime.now(timezone.utc):%Y-%m}.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(line, default=str) + "\n")
+        return eid
+
+    def events(self, limit: int = 50, actor: str | None = None) -> list[dict]:
+        out: list[dict] = []
+        d = self.root / "events"
+        for f in sorted(d.glob("*.jsonl"), reverse=True) if d.exists() else []:
+            for ln in reversed(f.read_text(encoding="utf-8").splitlines()):
+                e = json.loads(ln)
+                if actor is None or e["actor"] == actor:
+                    out.append(e)
+                if len(out) >= limit:
+                    return out
+        return out
+
+    def save(self, rec: dict, actor: Actor, action: str, detail=None) -> dict:
+        """Validate, write the file atomically, update the index, append an event."""
+        from .interchange import validate_record  # local import: interchange depends on store types
+
+        self.guard()
+        rec.setdefault("pm_format", FORMAT_VERSION)
+        rec["id"] = str(rec["id"])
+        rec.setdefault("source", "pm")
+        rec["ref"] = records.ref_of(rec)
+        rec.setdefault("created", now())
+        rec["updated"] = rec.get("updated") if action.startswith("import") else now()
+        errs = validate_record(rec)
+        if errs:
+            raise PMError("VALIDATION", "Record failed validation.", details=errs)
+        c = self._conn()
+        row = c.execute("SELECT path FROM records WHERE ref=?", (rec["ref"],)).fetchone()
+        path = self.ws / row["path"] if row else self._path_for(rec)
+        records.atomic_write(path, records.dump(rec))
+        with c:
+            self._upsert(c, rec, path)
+        c.close()
+        self.event(actor, action, rec["ref"], detail)
+        return rec
+
+    # ---------- domain operations ----------
+    def project_new(self, slug: str, title: str, actor: Actor, module: str | None = None, project_type: str | None = None,
+                    autonomy: str = "propose", body: str = "") -> dict:
+        slug = records.slugify(slug)
+        if self.get(f"pm:project/{slug}"):
+            raise PMError("CONFLICT", f"Project {slug} already exists.")
+        pt = self.registry.get_type(module, project_type)
+        rec = {"type": "project", "id": slug, "source": "pm", "title": title, "slug": slug, "project_type": pt["id"],
+               "module": pt["module"], "method": None, "status": "active",
+               "stage": (pt["stages"][0]["id"] if pt.get("stages") else None), "autonomy": autonomy, "body": body}
+        return self.save(rec, actor, "project.create")
+
+    def item_new(self, project: str, title: str, actor: Actor, **fields) -> dict:
+        self.project(project)
+        rec = {"type": "item", "id": self.next_id("item"), "source": "pm", "title": title, "project": project,
+               "kind": fields.pop("kind", None) or "task", "status": "backlog", "priority": "P2", "ready": False,
+               "human-required": False, "blocked": False, "body": fields.pop("body", "") or ""}
+        rec["status"] = fields.pop("status", None) or "backlog"
+        for k, v in fields.items():
+            if v not in (None, ""):
+                rec[k] = v
+        if rec["status"] == "done":
+            actor.require_human("Creating an item as done", "A human can mark it done in the web UI.")
+        return self.save(rec, actor, "item.create")
+
+    def item_set(self, key: str, changes: dict, actor: Actor) -> dict:
+        rec = self.find_item(key)
+        for k in changes:
+            if k not in SETTABLE:
+                raise PMError("USAGE", f"Field {k} cannot be set this way.", "Settable: " + ", ".join(sorted(SETTABLE)))
+        if changes.get("ready") is True:
+            actor.require_human("Setting ready=true", "A human can set it on the project page or with: pm item set <id> ready=true --as-human")
+        if changes.get("status") == "done":
+            actor.require_human("Moving an item to done", "Move it to review; a human marks it done.")
+        if "status" in changes and changes["status"] not in ITEM_STATUSES:
+            raise PMError("VALIDATION", f"Status must be one of {', '.join(ITEM_STATUSES)}.")
+        rec.update(changes)
+        if changes.get("ready") is True:
+            rec["x-pm"] = {**rec.get("x-pm", {}), "ready_by": actor.name, "ready_via": actor.via,
+                           "attested": actor.via == "web"}
+        return self.save(rec, actor, "item.update", list(changes))
+
+    def item_log(self, key: str, text: str, actor: Actor) -> dict:
+        rec = self.find_item(key)
+        body = rec.get("body") or ""
+        if "## Log" not in body:
+            body = body.rstrip() + "\n\n## Log\n"
+        rec["body"] = body.rstrip() + f"\n- {now()[:10]} {actor.name}: {text}\n"
+        return self.save(rec, actor, "item.log")
+
+    def gates(self, project: str | None = None, status: str | None = None) -> list[dict]:
+        return self.query("gate", project=project, status=status)
+
+    def gate_request(self, project: str, title: str, actor: Actor, stage: str | None = None, evidence=None, body: str = "") -> dict:
+        self.project(project)
+        rec = {"type": "gate", "id": self.next_id("gate", "G-"), "source": "pm", "title": title, "project": project,
+               "stage": stage, "status": "pending", "requested_by": actor.name, "decided_by": None,
+               "evidence": evidence or [], "body": body}
+        return self.save(rec, actor, "gate.request")
+
+    def gate_decide(self, gate_id: str, approve: bool, actor: Actor) -> dict:
+        actor.require_human("Approving or rejecting a gate", "Use the Project page in the web UI, or: pm gate approve <id> --as-human")
+        g = self.get(f"pm:gate/{gate_id}")
+        if not g:
+            raise PMError("NOT_FOUND", f"No gate {gate_id}.")
+        if g["status"] != "pending":
+            raise PMError("CONFLICT", f"Gate {gate_id} is already {g['status']}.")
+        g.update(status="approved" if approve else "rejected", decided_by=actor.name, decided=now())
+        g["x-pm"] = {"attested": actor.via == "web", "via": actor.via}
+        self.save(g, actor, "gate.approve" if approve else "gate.reject")
+        if approve and g.get("stage"):
+            p = self.project(g["project"])
+            if p.get("stage") == g["stage"]:
+                self._advance(p, actor)
+        return g
+
+    def _advance(self, p: dict, actor: Actor) -> dict:
+        ids = [s["id"] for s in self.registry.stages(p)]
+        cur = p.get("stage")
+        if cur in ids and ids.index(cur) + 1 < len(ids):
+            p["stage"] = ids[ids.index(cur) + 1]
+        elif cur in ids:
+            p["status"] = "done"
+        return self.save(p, actor, "project.stage", p.get("stage"))
+
+    def stage_next(self, slug: str, actor: Actor) -> dict:
+        """Advance a project's stage. A human-gated stage first needs an approved gate: one is requested."""
+        p = self.project(slug)
+        stages = {s["id"]: s for s in self.registry.stages(p)}
+        cur = stages.get(p.get("stage"))
+        if cur and cur.get("gate") == "human":
+            pend = [g for g in self.gates(slug, "pending") if g.get("stage") == cur["id"]]
+            if pend:
+                return {"gate": pend[0], "advanced": False}
+            g = self.gate_request(slug, f"Exit of stage: {cur['title']}", actor, cur["id"],
+                                  body="Exit criteria:\n" + "\n".join(f"- [ ] {c}" for c in cur.get("exit", [])))
+            return {"gate": g, "advanced": False}
+        return {"project": self._advance(p, actor), "advanced": True}
+
+    def project_set(self, slug: str, changes: dict, actor: Actor) -> dict:
+        p = self.project(slug)
+        for k in changes:
+            if k not in {"title", "status", "autonomy", "method", "stage", "body"}:
+                raise PMError("USAGE", f"Field {k} cannot be set on a project.")
+        p.update(changes)
+        return self.save(p, actor, "project.update", list(changes))
+
+    # ---------- summaries ----------
+    def project_summary(self, p: dict) -> dict:
+        items = self.query("item", project=p["id"])
+        counts = {s: 0 for s in ITEM_STATUSES}
+        for i in items:
+            counts[i["status"]] = counts.get(i["status"], 0) + 1
+        stages = self.registry.stages(p)
+        return {**{k: v for k, v in p.items() if k != "body"}, "counts": counts, "total": len(items),
+                "pending_gates": len(self.gates(p["id"], "pending")), "stage_count": len(stages),
+                "ready_count": sum(1 for i in items if i.get("ready"))}
+
+    def status(self) -> dict:
+        items = self.query("item")
+        by = {}
+        for i in items:
+            by[i["status"]] = by.get(i["status"], 0) + 1
+        ev = self.events(1)
+        return {"projects": len(self.query("project")), "items": len(items), "items_by_status": by,
+                "pending_gates": len(self.gates(None, "pending")), "last_event": ev[0] if ev else None,
+                "storage": self.storage_check(), "module_errors": self.registry.errors,
+                "modules": [m["id"] for m in self.registry.summary()]}

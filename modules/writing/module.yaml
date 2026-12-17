@@ -1,0 +1,18 @@
+module_format: "1.0"
+id: writing
+title: "Writing"
+version: "0.1.0"
+description: "Take a piece of writing from outline to publication."
+trust: data-only
+provides:
+  project_types:
+    - id: piece
+      title: "Written piece"
+      item_kinds: [section, draft, edit]
+      stages:
+        - {id: outline, title: "Outline", space: problem, exit: ["Argument stated in two sentences"]}
+        - {id: draft, title: "Draft", space: solution, exit: ["Every section has text"]}
+        - {id: revise, title: "Revise", exit: ["Structure and prose reviewed"]}
+        - {id: publish, title: "Publish", gate: human, exit: ["Author approves the final text"]}
+  task_types:
+    - {id: drafting, title: "Drafting", effectivity_default: high}

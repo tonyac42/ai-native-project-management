@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/pm-format/1.0/item.json",
+  "title": "PM item",
+  "type": "object",
+  "required": ["project", "kind", "status", "title", "ready"],
+  "properties": {
+    "type": { "const": "item" },
+    "project": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "kind": { "type": "string", "pattern": "^([a-z][a-z0-9-]*:)?[a-z][a-z0-9-]*$" },
+    "status": { "enum": ["backlog", "needs-input", "in-progress", "review", "done", "dropped"] },
+    "priority": { "enum": ["P1", "P2", "P3"], "default": "P2" },
+    "estimate": {
+      "type": "object",
+      "required": ["unit", "value"],
+      "properties": { "unit": { "type": "string" }, "value": { "type": "number", "minimum": 0 } }
+    },
+    "assignee": { "type": ["string", "null"] },
+    "ready": { "type": "boolean", "default": false },
+    "human-required": { "type": "boolean", "default": false },
+    "blocked": { "type": "boolean", "default": false },
+    "depends_on": { "type": "array", "items": { "type": "string" } },
+    "stage": { "type": "string" },
+    "space": { "enum": ["problem", "solution"] },
+    "task_type": { "type": "string" },
+    "effectivity": { "enum": ["high", "medium", "low"] },
+    "due": { "type": "string" },
+    "tags": { "type": "array", "items": { "type": "string" } }
+  }
+}

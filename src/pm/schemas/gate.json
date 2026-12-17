@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/pm-format/1.0/gate.json",
+  "title": "PM gate (human review request); proposed addition, additive within format 1.x",
+  "type": "object",
+  "required": ["project", "title", "status"],
+  "properties": {
+    "type": { "const": "gate" },
+    "project": { "type": "string" },
+    "stage": { "type": ["string", "null"] },
+    "status": { "enum": ["pending", "approved", "rejected"] },
+    "requested_by": { "type": "string" },
+    "decided_by": { "type": ["string", "null"] },
+    "evidence": { "type": "array", "items": { "type": "string" } }
+  }
+}

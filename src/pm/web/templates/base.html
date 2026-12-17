@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en" data-house="console" data-ground="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Bridge{% endblock %} · PM app</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/houses.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="wrap">
+  <header class="masthead">
+    <div>
+      <a class="mark" href="/">PM</a>
+      <span class="sub">Project management for people and agents. Version {{ version }}, a draft.</span>
+    </div>
+    <ul class="annunciator" aria-label="Status annunciator">
+      <li>Projects <b>{{ status.projects }}</b></li>
+      <li>Items <b>{{ status.items }}</b></li>
+      <li class="{{ 'lit' if status.pending_gates else '' }}">Gates pending <b>{{ status.pending_gates }}</b></li>
+      <li>Autonomy <b>propose</b></li>
+      <li class="lit">Storage <b>{{ 'verified' if status.storage.sentinel else 'unverified' }}</b></li>
+    </ul>
+  </header>
+  <div class="controls">
+    <ul class="houses" role="tablist" aria-label="House">
+      {% for key, label in [("console","Console"),("cartotheca","Cartotheca"),("apothecary","Apothecary"),("scriptorium","Scriptorium"),("regatta","Regatta"),("belvedere","Belvedere"),("fitzgerald","Fitzgerald")] %}
+      <li><button type="button" role="tab" data-house="{{ key }}" aria-selected="{{ 'true' if key == 'console' else 'false' }}">{{ label }}</button></li>
+      {% endfor %}
+    </ul>
+    <div class="rocker" role="group" aria-label="Ground">
+      <button type="button" data-ground="dark" aria-pressed="true">Dark</button>
+      <button type="button" data-ground="light" aria-pressed="false">Light</button>
+    </div>
+  </div>
+  <nav class="primary" aria-label="Primary">
+    <a href="/" {% if page in ('dashboard','project') %}aria-current="page"{% endif %}>Dashboard</a>
+    <a href="/interchange" {% if page == 'interchange' %}aria-current="page"{% endif %}>Interchange</a>
+    <a href="/reference" {% if page == 'reference' %}aria-current="page"{% endif %}>Interface reference</a>
+  </nav>
+  <main id="main">
+  {% block content %}{% endblock %}
+  </main>
+  <footer class="colophon">
+    <p>Files are the source of truth and the index is a cache. Modules loaded: {{ status.modules | join(", ") or "none" }}. This is a draft and its web actions are made as a human, so keep it behind the private gate.</p>
+  </footer>
+</div>
+</body>
+</html>

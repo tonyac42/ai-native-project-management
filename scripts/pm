@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Host wrapper: run the pm CLI inside the running container. Usage: scripts/pm status --json
+exec docker exec -i -e PM_ACTOR="${PM_ACTOR:-agent}" "${PM_CONTAINER:-pm-app}" pm "$@"

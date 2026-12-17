@@ -1,0 +1,25 @@
+module_format: "1.0"
+id: learning
+title: "Learning"
+version: "0.1.0"
+description: "Plan and track the acquisition of a skill or subject."
+trust: data-only
+provides:
+  project_types:
+    - id: skill
+      title: "Skill acquisition"
+      default_method: narrow-wide-narrow
+      item_kinds: [lesson, drill, review, assessment]
+      stages:
+        - {id: scope, title: "Scope the skill", gate: human, space: problem, exit: ["A reason for learning it is written down", "Success test described"]}
+        - {id: survey, title: "Survey the field", exit: ["Sources listed", "Core vocabulary noted"]}
+        - {id: practise, title: "Practise", exit: ["Drills done at the planned cadence"]}
+        - {id: assess, title: "Assess against the success test", gate: human, exit: ["Success test attempted"]}
+  methods:
+    - id: narrow-wide-narrow
+      title: "Narrow, wide, narrow"
+      discipline: research
+      notes: "Fix a small target, survey widely, then return to the target."
+  task_types:
+    - {id: reading, title: "Reading", effectivity_default: medium}
+    - {id: drill, title: "Drill", effectivity_default: high}

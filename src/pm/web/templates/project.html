@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}{{ p.title }}{% endblock %}
+{% block content %}
+<div style="margin-top:1.6rem">
+  <h1>{{ p.title }}</h1>
+  <p class="row">
+    {% if module %}<span class="badge cartouche" title="Module">{{ module.title }} module</span>{% else %}<span class="badge quiet">Core, no module</span>{% endif %}
+    <span class="badge quiet">Type {{ ptype.title }}</span>
+    <span class="badge quiet">Status {{ p.status }}</span>
+    <span class="badge quiet">Autonomy {{ p.autonomy }}</span>
+    <span class="mono caption">{{ p.ref }}</span>
+  </p>
+  {% if p.body %}<p class="caption">{{ p.body.strip().splitlines()[0] }}</p>{% endif %}
+</div>
+
+<h2>Phases</h2>
+<ol class="phases">
+  {% for s in stages %}
+  <li class="{{ 'current' if loop.index0 == cur else ('done' if loop.index0 < cur else '') }}">
+    <span class="t">{{ s.title }}</span>
+    {% if s.gate == 'human' %}<span class="badge alt">Human review gate</span>{% endif %}
+    {% if loop.index0 == cur %}<span class="badge">Current</span>{% endif %}
+    {% if s.exit %}<ul>{% for c in s.exit %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
+  </li>
+  {% endfor %}
+</ol>
+<form method="post" action="/project/{{ p.id }}/stage"><button class="act">Advance phase</button>
+  <span class="caption">If the current phase has a human gate, this requests the gate instead of moving on.</span></form>
+
+<h2>Human-review gates</h2>
+{% if gates %}
+<div class="scroll"><table>
+  <thead><tr><th>Gate</th><th>Request</th><th>Phase</th><th>Status</th><th>Decided by</th><th></th></tr></thead>
+  <tbody>
+  {% for g in gates %}
+  <tr class="plate">
+    <td class="mono">{{ g.id }}</td><td>{{ g.title }}{% if g.body %}<details><summary class="caption">Criteria</summary><div class="body">{{ g.body }}</div></details>{% endif %}</td>
+    <td>{{ g.stage or "none" }}</td>
+    <td><span class="badge {{ 'alt' if g.status == 'approved' else ('quiet' if g.status == 'rejected' else '') }}">{{ g.status }}</span></td>
+    <td>{{ g.decided_by or "" }}</td>
+    <td>{% if g.status == 'pending' %}
+      <form class="inline" method="post" action="/gate/{{ g.id }}/approve"><button class="act primary">Approve</button></form>
+      <form class="inline" method="post" action="/gate/{{ g.id }}/reject"><button class="act">Reject</button></form>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}<p class="empty">This project has no gates yet. A gate is requested when a phase with a human review is advanced.</p>{% endif %}
+
+<h2>Tasks and milestones</h2>
+<p class="caption">{{ total }} item{{ '' if total == 1 else 's' }}. Readiness is a human decision: agents can create items but never mark them ready.</p>
+{% for st, rows in groups %}{% if rows %}
+<h3>{{ status_label[st] }} ({{ rows|length }})</h3>
+<div class="scroll"><table>
+  <thead><tr><th>Ref</th><th>Item</th><th>Pri</th><th class="num">Estimate</th><th>Depends on</th><th>Ready</th><th>Move to</th></tr></thead>
+  <tbody>
+  {% for i in rows %}
+  <tr class="plate">
+    <td class="mono">{{ i.ref }}</td>
+    <td>{{ i.title }}
+      {% if i.blocked %}<span class="badge quiet">Blocked</span>{% endif %}
+      {% if i['human-required'] %}<span class="badge alt">Human required</span>{% endif %}
+      {% if i.kind != 'task' %}<span class="badge quiet">{{ i.kind }}</span>{% endif %}
+      {% if i.body %}<details><summary class="caption">Detail</summary><div class="body">{{ i.body[:1800] }}</div></details>{% endif %}</td>
+    <td class="mono">{{ i.priority }}</td>
+    <td class="num">{% if i.estimate %}{{ '%g' | format(i.estimate.value) }} {{ i.estimate.unit }}{% endif %}</td>
+    <td class="mono caption">{% for d in i.depends_on or [] %}{{ d.split('/')[-1] }}{{ ', ' if not loop.last }}{% endfor %}</td>
+    <td>
+      <form class="inline" method="post" action="/item/set">
+        <input type="hidden" name="ref" value="{{ i.ref }}"><input type="hidden" name="field" value="ready">
+        <input type="hidden" name="value" value="{{ 'false' if i.ready else 'true' }}">
+        <button class="act {{ 'primary' if i.ready else '' }}">{{ 'Ready' if i.ready else 'Not ready' }}</button>
+      </form>
+    </td>
+    <td>
+      <form class="inline" method="post" action="/item/set">
+        <input type="hidden" name="ref" value="{{ i.ref }}"><input type="hidden" name="field" value="status">
+        <select name="value" aria-label="Move {{ i.ref }} to status" onchange="this.form.submit()">
+          {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if s == i.status }}>{{ status_label[s] }}</option>{% endfor %}
+        </select>
+        <noscript><button class="act">Move</button></noscript>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}{% endfor %}
+
+<h2>Add an item</h2>
+<form method="post" action="/project/{{ p.id }}/item" class="row">
+  <input type="text" name="title" placeholder="Item title" required size="40" aria-label="Item title">
+  <select name="kind" aria-label="Kind"><option value="task">task</option>{% for k in ptype.item_kinds if k != 'task' %}<option value="{{ k }}">{{ k }}</option>{% endfor %}</select>
+  <select name="priority" aria-label="Priority"><option>P1</option><option selected>P2</option><option>P3</option></select>
+  <button class="act primary">Add item</button>
+</form>
+<p class="caption">New items are never ready. Export this project from the <a href="/interchange">Interchange</a> page or at <a href="/export/{{ p.id }}.jsonl">/export/{{ p.id }}.jsonl</a>.</p>
+{% endblock %}
