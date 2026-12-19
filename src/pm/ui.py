@@ -1,6 +1,7 @@
 """Server-rendered web UI. Web sessions are class 'human': the gate in front of the app
 (network and login) is what authenticates them. Every action here has a CLI and API twin."""
 
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from fastapi import APIRouter, Form, Request
@@ -20,9 +21,34 @@ STATUS_LABEL = {"backlog": "Backlog", "needs-input": "Needs input", "in-progress
                 "done": "Done", "dropped": "Dropped"}
 
 
+@dataclass(frozen=True)
+class Header:
+    """View model for the header annunciator. Templates read attributes of this object, never keys of a
+    dict, so a field can never collide with a dict method such as items (a dataclass is plain attribute access)."""
+
+    projects: int
+    open_items: int
+    pending_gates: int
+    autonomy: str
+    storage_ok: bool
+    modules: list = field(default_factory=list)
+
+
+def build_header(st, autonomy: str | None = None) -> Header:
+    """Summarise the store for the header (aggregation over the status dict, subscript access only)."""
+    s = st.status()
+    open_items = sum(n for state, n in s["items_by_status"].items() if state not in ("done", "dropped"))
+    chk = s["storage"]
+    return Header(projects=s["projects"], open_items=open_items, pending_gates=s["pending_gates"],
+                  autonomy=autonomy or "per project", storage_ok=bool(chk["sentinel"] and chk["separate_filesystem"]),
+                  modules=list(s["modules"]))
+
+
 def render(request: Request, name: str, **ctx):
     st = store()
-    base = {"version": __version__, "status": st.status(), "statuses": ITEM_STATUSES, "status_label": STATUS_LABEL}
+    p = ctx.get("p")
+    base = {"version": __version__, "header": build_header(st, p.get("autonomy") if isinstance(p, dict) else None),
+            "statuses": ITEM_STATUSES, "status_label": STATUS_LABEL}
     return templates.TemplateResponse(request, name, {**base, **ctx})
 
 

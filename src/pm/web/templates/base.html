@@ -16,11 +16,11 @@
       <span class="sub">Project management for people and agents. Version {{ version }}, a draft.</span>
     </div>
     <ul class="annunciator" aria-label="Status annunciator">
-      <li>Projects <b>{{ status.projects }}</b></li>
-      <li>Items <b>{{ status.items }}</b></li>
-      <li class="{{ 'lit' if status.pending_gates else '' }}">Gates pending <b>{{ status.pending_gates }}</b></li>
-      <li>Autonomy <b>propose</b></li>
-      <li class="lit">Storage <b>{{ 'verified' if status.storage.sentinel else 'unverified' }}</b></li>
+      <li>Projects <b>{{ header.projects }}</b></li>
+      <li>Open items <b>{{ header.open_items }}</b></li>
+      <li class="{{ 'lit' if header.pending_gates else '' }}">Gates pending <b>{{ header.pending_gates }}</b></li>
+      <li>Autonomy <b>{{ header.autonomy }}</b></li>
+      <li class="{{ 'lit' if header.storage_ok else 'warn' }}">Storage <b>{{ 'verified' if header.storage_ok else 'unverified' }}</b></li>
     </ul>
   </header>
   <div class="controls">
@@ -43,7 +43,7 @@
   {% block content %}{% endblock %}
   </main>
   <footer class="colophon">
-    <p>Files are the source of truth and the index is a cache. Modules loaded: {{ status.modules | join(", ") or "none" }}. This is a draft and its web actions are made as a human, so keep it behind the private gate.</p>
+    <p>Files are the source of truth and the index is a cache. Modules loaded: {{ header.modules | join(", ") or "none" }}. This is a draft and its web actions are made as a human, so keep it behind the private gate.</p>
   </footer>
 </div>
 </body>

@@ -106,3 +106,62 @@ def test_cli_json_envelope_and_exit_codes(store, capsys, monkeypatch):
     assert cli.main(["import", str(ROOT / "fixtures" / "sample-learning.pm-bundle.jsonl"), "--json", "--summary"]) == 0
     assert json.loads(capsys.readouterr().out.splitlines()[-1])["data"]["counts"]["create"] == 5
     assert cli.main(["import", str(ROOT / "fixtures" / "sample-learning.pm-bundle.jsonl"), "--apply", "--json"]) == 4
+
+
+# ---------- TICKET-0048: header display bug (BUG-1) ----------
+DICT_METHODS = ("items", "keys", "values", "get", "update", "pop", "copy", "clear", "setdefault", "popitem")
+# A dot-access of a dict method name that is not a call. Jinja resolves `x.items` to the dict method
+# before it tries the key, so a template must use x["items"] or a view model instead.
+_DOT_ACCESS = re.compile(r"\.\s*(" + "|".join(DICT_METHODS) + r")\b(?!\s*\()")
+
+
+def lint_template_text(text: str) -> list[str]:
+    """Return the dict-method dot-accesses found inside Jinja expressions and statements."""
+    hits = []
+    for block in re.findall(r"\{\{.*?\}\}|\{%.*?%\}", text, flags=re.S):
+        hits += [m.group(0) for m in _DOT_ACCESS.finditer(block)]
+    return hits
+
+
+def test_template_lint_catches_the_old_header_and_allows_method_calls():
+    assert lint_template_text("<b>{{ status.items }}</b>")
+    assert lint_template_text("{{ p . keys }}") and lint_template_text("{% if x.get %}{% endif %}")
+    assert not lint_template_text("{% for k, v in loop_data.items() %}{% endfor %}")
+    assert not lint_template_text('{{ status["items"] }}{{ header.open_items }}')
+    for name in DICT_METHODS:
+        assert lint_template_text("{{ d." + name + " }}"), name
+
+
+def test_templates_do_not_dot_access_dict_methods():
+    files = sorted((WEB / "templates").glob("*.html"))
+    assert files
+    bad = {f.name: lint_template_text(f.read_text()) for f in files}
+    assert not {k: v for k, v in bad.items() if v}, "use subscript access or a view model: " + str(bad)
+
+
+def _header_text(html: str) -> str:
+    m = re.search(r'<ul class="annunciator".*?</ul>', html, re.S)
+    assert m, "annunciator missing"
+    return m.group(0)
+
+
+def test_header_has_no_method_repr_on_pages_and_error_pages(client):
+    for path in ("/", "/nope-not-a-page", "/project/ghost", "/reference"):
+        r = client.get(path)
+        assert "built-in method" not in r.text, path
+        assert "&lt;built-in" not in r.text and "dict object" not in r.text, path
+        for label in ("Projects", "Open items", "Gates pending", "Autonomy", "Storage"):
+            assert label in _header_text(r.text), (path, label)
+    assert client.get("/project/ghost").status_code == 404
+
+
+def test_header_open_items_equals_items_not_done_or_dropped(client, store):
+    from conftest import HUMAN
+    store.project_new("demo", "Demo", HUMAN)
+    refs = [store.item_new("demo", f"Item {n}", HUMAN)["ref"] for n in range(5)]
+    store.item_set(refs[0], {"status": "done"}, HUMAN)
+    store.item_set(refs[1], {"status": "dropped"}, HUMAN)
+    store.item_set(refs[2], {"status": "review"}, HUMAN)
+    for path in ("/", "/nope-not-a-page"):
+        assert re.search(r"Open items <b>3</b>", _header_text(client.get(path).text)), path
+    assert client.get("/api/v1/status").json()["data"]["items"] == 5  # the API keeps its `items` field

@@ -18,7 +18,7 @@
 
 {% if result %}
 <h3>{{ 'Applied' if result.applied_mode else 'Dry run result' }}</h3>
-<p class="mono">create {{ result.counts.create }} · update {{ result.counts.update }} · skip {{ result.counts.skip }} · invalid {{ result.counts.invalid }}</p>
+<p class="mono">create {{ result.counts.create }} · update {{ result.counts["update"] }} · skip {{ result.counts.skip }} · invalid {{ result.counts.invalid }}</p>
 {% if result.errors %}<pre>{% for e in result.errors %}record {{ e.index }} {{ e.ref or '' }}: {{ e.errors | join('; ') }}
 {% endfor %}</pre>{% endif %}
 {% if result.operations %}<div class="scroll"><table><thead><tr><th>Action</th><th>Ref</th><th>Changed</th></tr></thead><tbody>
