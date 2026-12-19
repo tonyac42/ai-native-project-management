@@ -1,0 +1,61 @@
+{# Fields shared by New project and Edit project. The module and type selects reload the page with their value in the query string
+   (a GET of the same form), so no script is needed to see the phases of another type. #}
+{% from "_macros.html" import field_error with context %}
+{% macro reload_attrs() %}onchange="{% if drop_body %}if (this.form.elements.body) { this.form.elements.body.disabled = true; } {% endif %}this.form.method='get'; this.form.action=window.location.pathname; this.form.submit()"{% endmacro %}
+
+<div class="pair">
+  <div>
+    <div class="field {{ 'bad' if errors['module'] }}">
+      <label for="module">Module</label>
+      <select id="module" name="module" {{ reload_attrs() }} {% if errors['module'] %}aria-describedby="err-module"{% endif %}>
+        <option value="" {{ 'selected' if not values['module'] }}>None (core)</option>
+        {% for m in modules %}<option value="{{ m.id }}" {{ 'selected' if m.id == values['module'] }}>{{ m.title }}</option>{% endfor %}
+      </select>
+      {{ field_error(errors, 'module') }}
+      {% if not modules %}<p class="hint">No modules are installed; the generic project type is used.</p>{% endif %}
+      {% if drop_body %}<p class="hint">Changing the module or type reloads this page. Unsaved changes to the spec are not kept.</p>{% endif %}
+      <noscript><button class="act" formmethod="get" formaction="{{ reload_action }}">Show the types of this module</button></noscript>
+    </div>
+    <div class="field {{ 'bad' if errors['project_type'] }}">
+      <label for="project_type">Project type</label>
+      <select id="project_type" name="project_type" {{ reload_attrs() }} {% if errors['project_type'] %}aria-describedby="err-project_type"{% endif %}>
+        {% for t in types %}<option value="{{ t.id }}" {{ 'selected' if chosen_type and t.id == chosen_type.id }}>{{ t.title }}</option>{% endfor %}
+      </select>
+      {{ field_error(errors, 'project_type') }}
+    </div>
+  </div>
+  <div>
+    <p class="lab caption">Phases of this type (read only)</p>
+    {% if chosen_type %}
+    <ol class="plain" id="phase-list">
+      {% for s in chosen_type.stages %}<li>{{ loop.index }}. {{ s.title }}{% if s.gate == 'human' %} <span class="badge alt">Human review gate</span>{% endif %}</li>{% endfor %}
+    </ol>
+    {% endif %}
+  </div>
+</div>
+
+{% if methods %}
+<div class="field">
+  <label for="method">Method</label>
+  <select id="method" name="method">
+    <option value="" {{ 'selected' if not values['method'] }}>None</option>
+    {% for m in methods %}<option value="{{ m.id }}" {{ 'selected' if m.id == values['method'] }}>{{ m.title }}</option>{% endfor %}
+  </select>
+</div>
+{% endif %}
+
+<fieldset>
+  <legend>Autonomy</legend>
+  {% for key in ['advise', 'propose', 'gated'] %}
+  <div class="radio"><input type="radio" id="autonomy-{{ key }}" name="autonomy" value="{{ key }}" {{ 'checked' if values['autonomy'] == key }}>
+    <label for="autonomy-{{ key }}"><b>{{ key }}</b> <span>{{ autonomy_copy[key] }}</span></label></div>
+  {% endfor %}
+</fieldset>
+
+<div class="field {{ 'bad' if errors['group'] }}">
+  <label for="group">Group</label>
+  <input type="text" id="group" name="group" list="groups" maxlength="60" value="{{ values['group'] }}" {% if errors['group'] %}aria-describedby="err-group"{% endif %}>
+  <datalist id="groups">{% for g in groups %}<option value="{{ g }}">{% endfor %}</datalist>
+  <p class="hint">A free label for sorting the Bridge. It is not a hierarchy.</p>
+  {{ field_error(errors, 'group') }}
+</div>

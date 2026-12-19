@@ -1,10 +1,22 @@
 {% extends "base.html" %}
+{% from "_macros.html" import twin, project_row, project_head, filter_links with context %}
 {% block title %}Bridge{% endblock %}
 {% block content %}
+{% if unsorted_count %}
+<p class="notice"><span>{{ unsorted_count }} ticket{{ '' if unsorted_count == 1 else 's' }} {{ 'has' if unsorted_count == 1 else 'have' }} no project. <a href="/project/unsorted">Sort {{ 'it' if unsorted_count == 1 else 'them' }}.</a></span></p>
+{% endif %}
+
+{% if not any_projects %}
+<h2>Projects</h2>
+<p class="empty">No projects yet. A project is a unit of work with its own phases and items. Create one, or import work you already started.</p>
+<div class="actions"><a class="act primary" href="/projects/new">New project</a><a class="act" href="/interchange">Import</a></div>
+{{ twin('pm project new <slug> --title "..."') }}
+{% else %}
+
 <h2>Awaiting you</h2>
 {% if gates %}
 <div class="scroll"><table>
-  <thead><tr><th>Gate</th><th>Project</th><th>Request</th><th>Phase</th><th></th></tr></thead>
+  <thead><tr><th>Gate</th><th>Project</th><th>Request</th><th>Phase</th><th class="num">Evidence</th><th></th></tr></thead>
   <tbody>
   {% for g in gates %}
   <tr class="plate">
@@ -12,6 +24,7 @@
     <td><a href="/project/{{ g.project }}">{{ g.project }}</a></td>
     <td>{{ g.title }}</td>
     <td>{{ g.stage or "none" }}</td>
+    <td class="num">{{ g.evidence_count or "" }}</td>
     <td>
       <form class="inline" method="post" action="/gate/{{ g.id }}/approve"><button class="act primary">Approve</button></form>
       <form class="inline" method="post" action="/gate/{{ g.id }}/reject"><button class="act">Reject</button></form>
@@ -25,7 +38,7 @@
 {% endif %}
 
 {% if waiting %}
-<h3>Items that need a human look ({{ waiting_total }})</h3>
+<h3>Needs a human look ({{ waiting_total }})</h3>
 <div class="scroll"><table>
   <thead><tr><th>Ref</th><th>Item</th><th>Project</th><th>Status</th></tr></thead>
   <tbody>
@@ -41,25 +54,36 @@
 </table></div>
 {% endif %}
 
+{% if quiet.count %}
+<p class="quiet-line">{{ quiet.count }} waiting item{{ ' is' if quiet.count == 1 else 's are' }} in hidden or archived projects:
+  {% for q in quiet.projects %}<a href="/project/{{ q.slug }}">{{ q.title }}</a> ({{ q.count }}){{ ', ' if not loop.last }}{% endfor %}.
+  <a href="/projects?show=waiting">Show them.</a></p>
+{% endif %}
+
 <h2>Projects</h2>
 <p class="caption">Each project belongs to a module or to the generic core. The phase shown is the project's current phase; a gate is a point where a human must decide before work moves on.</p>
+<div class="toolbar">
+  {{ filter_links("/", show, filters) }}
+  <div class="actions"><a class="act primary" href="/projects/new">New project</a><a class="act" href="/projects/cleanup">Cleanup</a></div>
+</div>
+{% if projects %}
 <div class="scroll"><table>
-  <thead><tr><th>Project</th><th>Module</th><th>Phase</th>
-    {% for s in statuses %}<th class="num">{{ status_label[s] }}</th>{% endfor %}
-    <th class="num">Ready</th><th class="num">Gates</th></tr></thead>
+  {{ project_head(false) }}
   <tbody>
-  {% for p in projects %}
-  <tr class="plate">
-    <td><a href="/project/{{ p.id }}">{{ p.title }}</a><br><span class="mono caption">{{ p.id }}</span></td>
-    <td>{% if p.module_title %}<span class="badge cartouche">{{ p.module_title }}</span>{% else %}<span class="badge quiet">Core</span>{% endif %}</td>
-    <td>{{ p.stage_title }}</td>
-    {% for s in statuses %}<td class="num">{{ p.counts[s] or "" }}</td>{% endfor %}
-    <td class="num">{{ p.ready_count or "" }}</td>
-    <td class="num">{{ p.pending_gates or "" }}</td>
-  </tr>
-  {% else %}
-  <tr><td colspan="{{ 5 + statuses|length }}" class="empty">No projects exist. Create one with pm project new, or import a bundle.</td></tr>
+  {% for gname, rows in groups %}
+    {% if gname %}<tr class="groupline"><th colspan="{{ 5 + statuses|length }}">{{ gname }}</th></tr>{% endif %}
+    {% for p in rows %}{{ project_row(p) }}{% endfor %}
   {% endfor %}
   </tbody>
 </table></div>
+{% else %}
+<p class="empty">No projects match this filter. <a href="/?show=all">Show all projects.</a></p>
+{% endif %}
+
+{% if finished %}
+<details><summary>Finished ({{ finished|length }})</summary>
+<div class="scroll"><table>{{ project_head(false) }}<tbody>{% for p in finished %}{{ project_row(p) }}{% endfor %}</tbody></table></div>
+</details>
+{% endif %}
+{% endif %}
 {% endblock %}

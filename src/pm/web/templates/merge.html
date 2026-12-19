@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_macros.html" import twin with context %}
+{% block title %}Merge {{ p.title }}{% endblock %}
+{% block content %}
+<div style="margin-top:1.6rem"><h1>Merge {{ p.title }}</h1><p class="mono caption">{{ p.id }}</p>
+<p class="caption">Every item, gate and question of this project moves into another project. This project then goes to the trash, and a rule sends future imports of its name to the target.</p></div>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<form method="get" action="/project/{{ p.id }}/merge" class="row">
+  <label for="into" class="caption">Target project</label>
+  <select id="into" name="into" onchange="this.form.submit()">
+    <option value="">Choose a project</option>
+    {% for t in targets %}<option value="{{ t.id }}" {{ 'selected' if t.id == into }}>{{ t.title }} ({{ t.id }})</option>{% endfor %}
+    {% if p.id != 'unsorted' %}<option value="unsorted" {{ 'selected' if into == 'unsorted' }}>Unsorted (holding project)</option>{% endif %}
+  </select>
+  <noscript><button class="act">Preview</button></noscript>
+</form>
+{% if prev %}
+<h2>Preview</h2>
+<div class="scroll"><table>
+  <thead><tr><th>What</th><th class="num">Count</th></tr></thead>
+  <tbody>
+  {% for kind, n in prev.counts | dictsort %}<tr class="plate"><td>{{ kind }} records move into {{ prev.into_title }}</td><td class="num">{{ n }}</td></tr>
+  {% else %}<tr><td colspan="2" class="empty">This project holds no records. Only the project itself goes to the trash.</td></tr>{% endfor %}
+  <tr class="plate"><td>Mirrored items pinned to the target, so an import does not move them back</td><td class="num">{{ prev.pinned }}</td></tr>
+  <tr class="plate"><td>Item stage values the target does not have (cleared)</td><td class="num">{{ prev.stage_cleared|length }}</td></tr>
+  </tbody>
+</table></div>
+{% if prev.stage_cleared %}<ul class="plain">{% for c in prev.stage_cleared %}<li><span class="mono">{{ c.ref }}</span> loses stage {{ c.stage }}</li>{% endfor %}</ul>{% endif %}
+{% for w in prev.warnings %}<p class="caption">{{ w }}</p>{% endfor %}
+{% if prev.creates_target %}<p class="caption">The Unsorted project does not exist yet and is created now.</p>{% endif %}
+<p>Rule that will be written: the names <span class="mono">{{ prev.alias['keys'] | join(', ') }}</span> map to <span class="mono">{{ prev.into }}</span> for {{ prev.alias.sources | join(', ') }}.</p>
+<p>Source tickets are not changed.</p>
+<form method="post" action="/project/{{ p.id }}/merge">
+  <input type="hidden" name="into" value="{{ into }}">
+  <div class="actions"><button class="act primary">Confirm merge</button><a class="act" href="/project/{{ p.id }}">Cancel</a></div>
+</form>
+{% endif %}
+{{ twin(twins['merge'].replace('<slug>', p.id)) }}
+{% endblock %}

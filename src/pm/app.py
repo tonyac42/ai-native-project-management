@@ -7,12 +7,13 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import __version__, api, ui
+from . import __version__, api, ui, ui_projects
 from .errors import PMError
 
 app = FastAPI(title="PM app", version=__version__, docs_url="/api/docs", openapi_url="/api/openapi.json")
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "web" / "static")), name="static")
 app.include_router(api.router)
+app.include_router(ui_projects.router)  # before ui.router so /project/unsorted wins over /project/{slug}
 app.include_router(ui.router)
 
 

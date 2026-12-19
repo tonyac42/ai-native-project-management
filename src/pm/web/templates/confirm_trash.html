@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "_macros.html" import twin, field_error with context %}
+{% block title %}Trash {{ p.title }}{% endblock %}
+{% block content %}
+<div style="margin-top:1.6rem"><h1>Trash {{ p.title }}</h1><p class="mono caption">{{ p.id }}</p></div>
+{% if errors['_'] %}<p class="error">{{ errors['_'] }}</p>{% endif %}
+<h2>What will change</h2>
+<div class="scroll"><table>
+  <thead><tr><th>Items</th><th>Mirrored</th><th>Only in this app</th><th>Gates</th><th>Pending gates</th><th>Questions</th><th>Log lines</th></tr></thead>
+  <tbody><tr class="plate"><td class="num">{{ prev['items'] }}</td><td class="num">{{ prev.mirrored_items }}{% if prev.mirrored_sources %} ({{ prev.mirrored_sources | join(', ') }}){% endif %}</td>
+    <td class="num">{{ prev.pm_owned_items }}</td><td class="num">{{ prev.gates }}</td><td class="num">{{ prev.pending_gates }}</td><td class="num">{{ prev.questions }}</td><td class="num">{{ prev.log_lines }}</td></tr></tbody>
+</table></div>
+<ul class="plain">
+  <li>The project folder moves to the trash. It leaves every list and count. Restore brings it back with its items.</li>
+  <li>A rule is written so that an import does not bring it back. Removing the rule is the only way to import it again.</li>
+</ul>
+<p>The tickets in the source system are not changed.</p>
+<form method="post" action="/project/{{ p.id }}/trash">
+  {% if prev.needs_typed_slug %}
+  <div class="field {{ 'bad' if errors['confirm'] }}">
+    <label for="confirm">Type the slug <span class="mono">{{ p.id }}</span> to confirm</label>
+    <input type="text" id="confirm" name="confirm" autocomplete="off" required class="mono" aria-describedby="{{ 'err-confirm ' if errors['confirm'] }}hint-confirm">
+    <p class="hint" id="hint-confirm">This project holds {{ prev.pm_owned_items }} item{{ '' if prev.pm_owned_items == 1 else 's' }} that exist only in this app.</p>
+    {{ field_error(errors, 'confirm') }}
+  </div>
+  {% endif %}
+  <div class="actions"><button class="act primary">Move to the trash</button><a class="act" href="/project/{{ p.id }}">Cancel</a></div>
+</form>
+{{ twin(twins['trash'].replace('<slug>', p.id)) }}
+{% endblock %}

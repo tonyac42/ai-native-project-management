@@ -69,6 +69,15 @@ class Registry:
         # unknown module or type: fall back to the generic spine, keep data readable
         return GENERIC_TYPE
 
+    def find_type(self, module: str | None, ptype: str | None) -> dict | None:
+        """Exact lookup of a project type; unlike get_type it never falls back, so callers can reject unknown names."""
+        return next((pt for pt in self.project_types() if pt["module"] == (module or None) and pt["id"] == ptype), None)
+
+    def methods(self, module: str | None) -> list[dict]:
+        """Methods a module offers (empty for the core), read from the manifest with a dict lookup."""
+        man = self.modules.get(module or "") or {}
+        return list((man.get("provides") or {}).get("methods", []))
+
     def stages(self, project: dict) -> list[dict]:
         return self.get_type(project.get("module"), project.get("project_type")).get("stages", [])
 

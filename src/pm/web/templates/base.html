@@ -16,7 +16,7 @@
       <span class="sub">Project management for people and agents. Version {{ version }}, a draft.</span>
     </div>
     <ul class="annunciator" aria-label="Status annunciator">
-      <li>Projects <b>{{ header.projects }}</b></li>
+      <li>Projects <b>{{ header.projects }}</b>{% if header.hidden %} <a href="/projects?show=all">({{ header.hidden }} hidden)</a>{% endif %}</li>
       <li>Open items <b>{{ header.open_items }}</b></li>
       <li class="{{ 'lit' if header.pending_gates else '' }}">Gates pending <b>{{ header.pending_gates }}</b></li>
       <li>Autonomy <b>{{ header.autonomy }}</b></li>
@@ -35,10 +35,18 @@
     </div>
   </div>
   <nav class="primary" aria-label="Primary">
-    <a href="/" {% if page in ('dashboard','project') %}aria-current="page"{% endif %}>Dashboard</a>
+    <a href="/" {% if page in ('dashboard',) %}aria-current="page"{% endif %}>Bridge</a>
+    <a href="/projects" {% if page in ('projects','project') %}aria-current="page"{% endif %}>Projects</a>
+    {% if header.unsorted %}<a href="/project/unsorted" {% if page == 'unsorted' %}aria-current="page"{% endif %}>Unsorted {{ header.unsorted }}</a>{% endif %}
     <a href="/interchange" {% if page == 'interchange' %}aria-current="page"{% endif %}>Interchange</a>
     <a href="/reference" {% if page == 'reference' %}aria-current="page"{% endif %}>Interface reference</a>
   </nav>
+  {% if notice %}
+  <div class="notice" role="status">
+    <p>{{ notice.text }}{% if notice.ref %} <span class="mono">{{ notice.ref }}</span>{% endif %}</p>
+    {% if notice.undo %}<form class="inline" method="post" action="{{ notice.undo }}"><button class="act">Undo</button></form>{% endif %}
+  </div>
+  {% endif %}
   <main id="main">
   {% block content %}{% endblock %}
   </main>

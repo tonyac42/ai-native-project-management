@@ -8,7 +8,9 @@ import fcntl
 import json
 import os
 import sqlite3
+import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -20,10 +22,34 @@ from .modules import Registry, default_paths
 ITEM_STATUSES = ["backlog", "needs-input", "in-progress", "review", "done", "dropped"]
 SETTABLE = {
     "title", "status", "priority", "assignee", "ready", "human-required", "blocked", "stage", "tags", "due",
-    "estimate", "kind", "task_type", "effectivity", "space", "depends_on", "body",
+    "estimate", "kind", "task_type", "effectivity", "space", "depends_on", "body", "project",
 }
 SENTINEL = ".pm-sentinel"
 _COLS = {"type", "project", "source", "status", "ready", "rid"}
+PROJECT_FIELDS = {"title", "status", "autonomy", "method", "stage", "body", "module", "project_type", "group", "hidden"}
+# Fields an agent may change on a project (lifecycle section 3); the others are human-only.
+AGENT_PROJECT_FIELDS = {"hidden", "group", "body", "method"}
+_HELD = threading.local()  # lock depth per lock file, per thread (makes the lock re-entrant)
+
+
+def is_counted(p: dict) -> bool:
+    """A project counts in the header and Bridge when it is active or paused, not hidden and not a system project."""
+    return p.get("status") in ("active", "paused") and not p.get("hidden") and not p.get("system")
+
+
+def is_mirrored(rec: dict) -> bool:
+    """An item mirrored from a foreign system (not made in this app and not synthetic sample data)."""
+    return rec.get("source", "pm") not in ("pm", "sample")
+
+
+def local_field(rec: dict, name: str) -> dict:
+    """Return rec with `name` added to x-pm.local_fields so a later import will not overwrite it."""
+    xpm = dict(rec.get("x-pm") or {})
+    fields = list(xpm.get("local_fields") or [])
+    if name not in fields:
+        fields.append(name)
+    rec["x-pm"] = {**xpm, "local_fields": fields}
+    return rec
 
 
 def now() -> str:
@@ -92,6 +118,19 @@ class Store:
              rec.get("updated"), json.dumps(rec, default=str)),
         )
 
+    def _index_file(self, c: sqlite3.Connection, p: Path) -> bool:
+        """Parse one record file into the index; False when it is not a readable record."""
+        try:
+            rec = records.parse(p.read_text(encoding="utf-8"))
+            if "type" not in rec or "id" not in rec:
+                return False
+            rec["id"] = str(rec["id"])
+            rec["ref"] = records.ref_of(rec)
+            self._upsert(c, rec, p)
+            return True
+        except Exception:
+            return False
+
     def reindex(self) -> int:
         self.ws.mkdir(parents=True, exist_ok=True)
         c = self._conn()
@@ -99,18 +138,28 @@ class Store:
         with c:
             c.execute("DELETE FROM records")
             for p in sorted(self.ws.rglob("*.md")):
-                try:
-                    rec = records.parse(p.read_text(encoding="utf-8"))
-                    if "type" not in rec or "id" not in rec:
-                        continue
-                    rec["id"] = str(rec["id"])
-                    rec["ref"] = records.ref_of(rec)
-                    self._upsert(c, rec, p)
-                    n += 1
-                except Exception:
-                    continue
+                n += self._index_file(c, p)
         c.close()
         return n
+
+    def index_tree(self, folder: Path) -> int:
+        """Add every record file under a folder to the index (used when a folder returns from the trash)."""
+        c = self._conn()
+        n = 0
+        with c:
+            for p in sorted(folder.rglob("*.md")):
+                n += self._index_file(c, p)
+        c.close()
+        return n
+
+    def drop_tree(self, folder: Path) -> int:
+        """Remove the index rows of every record under a folder (used when a folder moves to the trash)."""
+        rel = str(folder.relative_to(self.ws)).rstrip("/") + "/"
+        c = self._conn()
+        with c:
+            cur = c.execute("DELETE FROM records WHERE substr(path, 1, ?) = ?", (len(rel), rel))
+        c.close()
+        return cur.rowcount
 
     # ---------- reads ----------
     def get(self, ref: str) -> dict | None:
@@ -133,6 +182,24 @@ class Store:
         c.close()
         return rows
 
+    def records_in_project(self, slug: str) -> list[dict]:
+        """Every record that names a project, except the project record itself (an SQL filter on the index)."""
+        c = self._conn()
+        rows = [json.loads(r["data"]) for r in c.execute(
+            "SELECT data FROM records WHERE project=? AND type!='project' ORDER BY type, source, rid", (slug,))]
+        c.close()
+        return rows
+
+    def items(self, project: str | None = None, status: str | None = None, ready: bool | None = None,
+              include_archived: bool = False) -> list[dict]:
+        """Item query that honours project state: items of archived or hidden projects are left out unless asked for
+        or unless a project is named explicitly (lifecycle section 2)."""
+        rows = self.query("item", project=project, status=status, ready=ready)
+        if project or include_archived:
+            return rows
+        quiet = {p["id"] for p in self.query("project") if p.get("status") == "archived" or p.get("hidden")}
+        return [i for i in rows if i.get("project") not in quiet]
+
     def project(self, slug: str) -> dict:
         p = self.get(f"pm:project/{slug}") or next((x for x in self.query("project") if x["id"] == slug), None)
         if not p:
@@ -154,23 +221,39 @@ class Store:
         raise PMError("NOT_FOUND", f"No item {key}.", "List items with: pm item list")
 
     # ---------- writes ----------
-    def _lock(self):
+    @contextmanager
+    def lock(self):
+        """Exclusive file lock (fcntl.flock) held for a whole read-modify-write. Re-entrant per thread: an
+        inner call under an outer one does not lock again, so operations can call each other safely."""
         self.ws.mkdir(parents=True, exist_ok=True)
-        fh = open(self.ws / ".lock", "a+")
+        key = str(self.ws / ".lock")
+        held = getattr(_HELD, "depth", None)
+        if held is None:
+            held = _HELD.depth = {}
+        if held.get(key):
+            held[key] += 1
+            try:
+                yield
+            finally:
+                held[key] -= 1
+            return
+        fh = open(key, "a+")
         fcntl.flock(fh, fcntl.LOCK_EX)
-        return fh
+        held[key] = 1
+        try:
+            yield
+        finally:
+            held[key] = 0
+            fh.close()  # closing the descriptor releases the flock
 
     def next_id(self, kind: str, prefix: str = "", width: int = 4) -> str:
-        fh = self._lock()
-        try:
+        with self.lock():
             f = self.ws / ".counters.json"
             data = json.loads(f.read_text()) if f.exists() else {}
             n = int(data.get(kind, 0)) + 1
             data[kind] = n
             records.atomic_write(f, json.dumps(data))
             return f"{prefix}{n:0{width}d}"
-        finally:
-            fh.close()
 
     def _path_for(self, rec: dict) -> Path:
         t = rec["type"]
@@ -205,7 +288,8 @@ class Store:
         return out
 
     def save(self, rec: dict, actor: Actor, action: str, detail=None) -> dict:
-        """Validate, write the file atomically, update the index, append an event."""
+        """Validate, write the file atomically, update the index, append an event. When a record's project
+        changed, its file moves into the new project folder so trashing a folder takes the right records."""
         from .interchange import validate_record  # local import: interchange depends on store types
 
         self.guard()
@@ -218,27 +302,50 @@ class Store:
         errs = validate_record(rec)
         if errs:
             raise PMError("VALIDATION", "Record failed validation.", details=errs)
-        c = self._conn()
-        row = c.execute("SELECT path FROM records WHERE ref=?", (rec["ref"],)).fetchone()
-        path = self.ws / row["path"] if row else self._path_for(rec)
-        records.atomic_write(path, records.dump(rec))
-        with c:
-            self._upsert(c, rec, path)
-        c.close()
-        self.event(actor, action, rec["ref"], detail)
+        with self.lock():
+            c = self._conn()
+            row = c.execute("SELECT path FROM records WHERE ref=?", (rec["ref"],)).fetchone()
+            path = self.ws / row["path"] if row else self._path_for(rec)
+            old_path = None
+            if row and rec["type"] != "project":
+                parts = Path(row["path"]).parts
+                if len(parts) >= 3 and parts[0] == "projects" and rec.get("project") and parts[1] != rec["project"]:
+                    old_path, path = path, self.ws / "projects" / rec["project"] / Path(*parts[2:])
+            records.atomic_write(path, records.dump(rec))
+            if old_path is not None and old_path.exists():
+                old_path.unlink()
+            with c:
+                self._upsert(c, rec, path)
+            c.close()
+            self.event(actor, action, rec["ref"], detail)
         return rec
 
     # ---------- domain operations ----------
     def project_new(self, slug: str, title: str, actor: Actor, module: str | None = None, project_type: str | None = None,
-                    autonomy: str = "propose", body: str = "") -> dict:
-        slug = records.slugify(slug)
-        if self.get(f"pm:project/{slug}"):
-            raise PMError("CONFLICT", f"Project {slug} already exists.")
-        pt = self.registry.get_type(module, project_type)
-        rec = {"type": "project", "id": slug, "source": "pm", "title": title, "slug": slug, "project_type": pt["id"],
-               "module": pt["module"], "method": None, "status": "active",
-               "stage": (pt["stages"][0]["id"] if pt.get("stages") else None), "autonomy": autonomy, "body": body}
-        return self.save(rec, actor, "project.create")
+                    autonomy: str = "propose", body: str = "", method: str | None = None, group: str | None = None,
+                    origin: dict | None = None, system: bool = False) -> dict:
+        """Create a project. Validation (slug rules, module and type names, method, group) lives here so the CLI,
+        the API and the web form all refuse the same input with the same message."""
+        from . import lifecycle  # local import: lifecycle builds on the store
+
+        self.guard()  # a missing drive is reported before any input problem
+        title = (title or "").strip()
+        if not 1 <= len(title) <= 100:
+            raise PMError("VALIDATION", "A title is 1 to 100 characters.", details={"field": "title"})
+        slug = records.slugify(slug, 40)
+        with self.lock():
+            lifecycle.check_new_slug(self, slug, system=system)
+            pt = lifecycle.resolve_type(self, module, project_type)
+            method = (method or "").strip() or None
+            if method and method not in {m["id"] for m in self.registry.methods(pt["module"])}:
+                raise PMError("VALIDATION", f"Method {method} is not offered by this module.", details={"field": "method"})
+            group = lifecycle.clean_group(group)
+            rec = {"type": "project", "id": slug, "source": "pm", "title": title, "slug": slug, "project_type": pt["id"],
+                   "module": pt["module"], "method": method, "status": "active",
+                   "stage": (pt["stages"][0]["id"] if pt.get("stages") else None), "autonomy": autonomy,
+                   "hidden": False, "group": group, "system": bool(system), "origin": origin or {"kind": "manual"},
+                   "body": body or ""}
+            return self.save(rec, actor, "project.create")
 
     def item_new(self, project: str, title: str, actor: Actor, **fields) -> dict:
         self.project(project)
@@ -254,7 +361,8 @@ class Store:
         return self.save(rec, actor, "item.create")
 
     def item_set(self, key: str, changes: dict, actor: Actor) -> dict:
-        rec = self.find_item(key)
+        """Change item fields under the lock. Moving an item to another project (field `project`) is an
+        item.move event; for a mirrored item it is pinned so an import will not move it back."""
         for k in changes:
             if k not in SETTABLE:
                 raise PMError("USAGE", f"Field {k} cannot be set this way.", "Settable: " + ", ".join(sorted(SETTABLE)))
@@ -264,19 +372,40 @@ class Store:
             actor.require_human("Moving an item to done", "Move it to review; a human marks it done.")
         if "status" in changes and changes["status"] not in ITEM_STATUSES:
             raise PMError("VALIDATION", f"Status must be one of {', '.join(ITEM_STATUSES)}.")
-        rec.update(changes)
-        if changes.get("ready") is True:
-            rec["x-pm"] = {**rec.get("x-pm", {}), "ready_by": actor.name, "ready_via": actor.via,
-                           "attested": actor.via == "web"}
-        return self.save(rec, actor, "item.update", list(changes))
+        with self.lock():
+            rec = self.find_item(key)
+            moving = "project" in changes and changes["project"] != rec.get("project")
+            if "project" in changes and not moving:
+                changes = {k: v for k, v in changes.items() if k != "project"}
+            if moving:
+                self._move_item(rec, changes["project"], actor)
+            rec.update({k: v for k, v in changes.items() if k != "project"})
+            if changes.get("ready") is True:
+                rec["x-pm"] = {**rec.get("x-pm", {}), "ready_by": actor.name, "ready_via": actor.via,
+                               "attested": actor.via == "web"}
+            return self.save(rec, actor, "item.move" if moving else "item.update", list(changes))
+
+    def _move_item(self, rec: dict, target: str, actor: Actor) -> None:
+        """Re-home an item record in memory: checks the target, clears a stage the target lacks, pins a mirrored item."""
+        from . import lifecycle
+
+        if is_mirrored(rec):
+            actor.require_human("Moving a mirrored item", "Mirrored items belong to their source; a human moves them in the web UI.")
+        if target == "unsorted":
+            lifecycle.ensure_unsorted(self, actor)
+        dest = self.project(target)
+        rec["project"] = dest["id"]
+        if rec.get("stage") and rec["stage"] not in {x["id"] for x in self.registry.stages(dest)}:
+            rec.pop("stage")
+        if is_mirrored(rec):
+            rec["x-pm"] = {**(rec.get("x-pm") or {}), "project_pinned": True}
+            local_field(rec, "project")
 
     def item_log(self, key: str, text: str, actor: Actor) -> dict:
-        rec = self.find_item(key)
-        body = rec.get("body") or ""
-        if "## Log" not in body:
-            body = body.rstrip() + "\n\n## Log\n"
-        rec["body"] = body.rstrip() + f"\n- {now()[:10]} {actor.name}: {text}\n"
-        return self.save(rec, actor, "item.log")
+        with self.lock():
+            rec = self.find_item(key)
+            rec["body"] = _append_log(rec.get("body") or "", text, actor)
+            return self.save(rec, actor, "item.log")
 
     def gates(self, project: str | None = None, status: str | None = None) -> list[dict]:
         return self.query("gate", project=project, status=status)
@@ -290,19 +419,20 @@ class Store:
 
     def gate_decide(self, gate_id: str, approve: bool, actor: Actor) -> dict:
         actor.require_human("Approving or rejecting a gate", "Use the Project page in the web UI, or: pm gate approve <id> --as-human")
-        g = self.get(f"pm:gate/{gate_id}")
-        if not g:
-            raise PMError("NOT_FOUND", f"No gate {gate_id}.")
-        if g["status"] != "pending":
-            raise PMError("CONFLICT", f"Gate {gate_id} is already {g['status']}.")
-        g.update(status="approved" if approve else "rejected", decided_by=actor.name, decided=now())
-        g["x-pm"] = {"attested": actor.via == "web", "via": actor.via}
-        self.save(g, actor, "gate.approve" if approve else "gate.reject")
-        if approve and g.get("stage"):
-            p = self.project(g["project"])
-            if p.get("stage") == g["stage"]:
-                self._advance(p, actor)
-        return g
+        with self.lock():  # read, decide and write as one step so two deciders cannot both win
+            g = self.get(f"pm:gate/{gate_id}")
+            if not g:
+                raise PMError("NOT_FOUND", f"No gate {gate_id}.")
+            if g["status"] != "pending":
+                raise PMError("CONFLICT", f"Gate {gate_id} is already {g['status']}.")
+            g.update(status="approved" if approve else "rejected", decided_by=actor.name, decided=now())
+            g["x-pm"] = {"attested": actor.via == "web", "via": actor.via}
+            self.save(g, actor, "gate.approve" if approve else "gate.reject")
+            if approve and g.get("stage"):
+                p = self.project(g["project"])
+                if p.get("stage") == g["stage"]:
+                    self._advance(p, actor)
+            return g
 
     def _advance(self, p: dict, actor: Actor) -> dict:
         ids = [s["id"] for s in self.registry.stages(p)]
@@ -315,25 +445,46 @@ class Store:
 
     def stage_next(self, slug: str, actor: Actor) -> dict:
         """Advance a project's stage. A human-gated stage first needs an approved gate: one is requested."""
-        p = self.project(slug)
-        stages = {s["id"]: s for s in self.registry.stages(p)}
-        cur = stages.get(p.get("stage"))
-        if cur and cur.get("gate") == "human":
-            pend = [g for g in self.gates(slug, "pending") if g.get("stage") == cur["id"]]
-            if pend:
-                return {"gate": pend[0], "advanced": False}
-            g = self.gate_request(slug, f"Exit of stage: {cur['title']}", actor, cur["id"],
-                                  body="Exit criteria:\n" + "\n".join(f"- [ ] {c}" for c in cur.get("exit", [])))
-            return {"gate": g, "advanced": False}
-        return {"project": self._advance(p, actor), "advanced": True}
+        with self.lock():
+            p = self.project(slug)
+            stages = {s["id"]: s for s in self.registry.stages(p)}
+            cur = stages.get(p.get("stage"))
+            if cur and cur.get("gate") == "human":
+                pend = [g for g in self.gates(slug, "pending") if g.get("stage") == cur["id"]]
+                if pend:
+                    return {"gate": pend[0], "advanced": False}
+                g = self.gate_request(slug, f"Exit of stage: {cur['title']}", actor, cur["id"],
+                                      body="Exit criteria:\n" + "\n".join(f"- [ ] {c}" for c in cur.get("exit", [])))
+                return {"gate": g, "advanced": False}
+            return {"project": self._advance(p, actor), "advanced": True}
 
-    def project_set(self, slug: str, changes: dict, actor: Actor) -> dict:
-        p = self.project(slug)
-        for k in changes:
-            if k not in {"title", "status", "autonomy", "method", "stage", "body"}:
-                raise PMError("USAGE", f"Field {k} cannot be set on a project.")
-        p.update(changes)
-        return self.save(p, actor, "project.update", list(changes))
+    def project_set(self, slug: str, changes: dict, actor: Actor, dry_run: bool = False) -> dict:
+        """Edit project fields under the lock. Changing module or project_type maps the current stage onto the
+        new type (see lifecycle.plan_project_set). Edited fields are recorded in x-pm.local_fields. With dry_run
+        nothing is written and the plan is returned."""
+        from . import lifecycle
+
+        with self.lock():
+            p = self.project(slug)
+            plan = lifecycle.plan_project_set(self, p, changes)
+            if dry_run:  # a preview changes nothing, so any actor may ask for it
+                return plan
+            lifecycle.check_project_set_gate(p, plan["changes"], actor)
+            if not plan["changed"]:
+                return p
+            p.update(plan["changes"])
+            for k in plan["changed"]:
+                local_field(p, k)
+            return self.save(p, actor, "project.update", plan["changed"])
+
+    def project_log(self, slug: str, text: str, actor: Actor) -> dict:
+        """Append a dated line to the project's own narrative (a Log section in its body)."""
+        if not text.strip():
+            raise PMError("VALIDATION", "A note needs some text.")
+        with self.lock():
+            p = self.project(slug)
+            p["body"] = _append_log(p.get("body") or "", text.strip(), actor)
+            return self.save(p, actor, "project.log")
 
     # ---------- summaries ----------
     def project_summary(self, p: dict) -> dict:
@@ -347,12 +498,28 @@ class Store:
                 "ready_count": sum(1 for i in items if i.get("ready"))}
 
     def status(self) -> dict:
+        """Counts for the header and the API. `projects` and `items` are raw totals (the API keeps them);
+        the counted_* and open_* fields apply the project-state rules of lifecycle section 2."""
         items = self.query("item")
         by = {}
         for i in items:
             by[i["status"]] = by.get(i["status"], 0) + 1
+        projects = self.query("project")
+        counted = {p["id"] for p in projects if is_counted(p)}
+        gates = self.gates(None, "pending")
         ev = self.events(1)
-        return {"projects": len(self.query("project")), "items": len(items), "items_by_status": by,
-                "pending_gates": len(self.gates(None, "pending")), "last_event": ev[0] if ev else None,
+        return {"projects": len(projects), "items": len(items), "items_by_status": by,
+                "pending_gates": len(gates), "last_event": ev[0] if ev else None,
+                "counted_projects": len(counted),
+                "hidden_projects": sum(1 for p in projects if not p.get("system") and (p.get("hidden") or p.get("status") == "archived")),
+                "open_items": sum(1 for i in items if i["project"] in counted and i["status"] not in ("done", "dropped")),
+                "counted_pending_gates": sum(1 for g in gates if g.get("project") in counted),
                 "storage": self.storage_check(), "module_errors": self.registry.errors,
                 "modules": [m["id"] for m in self.registry.summary()]}
+
+
+def _append_log(body: str, text: str, actor: Actor) -> str:
+    """Add '- <date> <actor>: <text>' to a body's '## Log' section, creating the section when missing."""
+    if "## Log" not in body:
+        body = body.rstrip() + "\n\n## Log\n"
+    return body.rstrip() + f"\n- {now()[:10]} {actor.name}: {text}\n"

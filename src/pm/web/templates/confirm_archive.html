@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_macros.html" import twin with context %}
+{% block title %}Archive {{ p.title }}{% endblock %}
+{% block content %}
+<div style="margin-top:1.6rem"><h1>Archive {{ p.title }}</h1><p class="mono caption">{{ p.id }}</p></div>
+<h2>What will change</h2>
+<ul class="plain">
+  <li>The project's status becomes Archived. It leaves the Bridge list and the header counts, and stays under the Archived filter.</li>
+  <li>{{ prev.open_items }} open item{{ '' if prev.open_items == 1 else 's' }} stay{{ 's' if prev.open_items == 1 }} as they are.</li>
+</ul>
+{% if prev.pending_gates %}
+<h2>Pending gates</h2>
+<p>These gates stay pending. Archiving rejects nothing. They appear in the quiet line on the Bridge until someone decides.</p>
+<ul class="plain">{% for g in prev.pending_gates %}<li><span class="mono">{{ g.id }}</span> {{ g.title }}</li>{% endfor %}</ul>
+{% endif %}
+<p class="caption">Nothing is deleted and the tickets in the source system are not changed. Restore brings the project back.</p>
+<form method="post" action="/project/{{ p.id }}/archive">
+  <input type="hidden" name="confirm" value="1">
+  <div class="actions"><button class="act primary">{{ 'Archive anyway' if prev.pending_gates else 'Archive' }}</button><a class="act" href="/project/{{ p.id }}">Cancel</a></div>
+</form>
+{{ twin(twins['archive'].replace('<slug>', p.id)) }}
+{% endblock %}

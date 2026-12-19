@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "_macros.html" import twin with context %}
+{% block title %}Unsorted{% endblock %}
+{% block content %}
+<div style="margin-top:1.6rem"><h1>Unsorted</h1>
+<p class="caption">Tickets that have no project yet. Move each one to a project. Tick Remember this to send the same raw project name there on the next import.</p></div>
+{% if p %}
+<div class="actions">
+  {% if p.hidden %}<form class="inline" method="post" action="/project/unsorted/unhide"><button class="act">Unhide</button></form>
+  {% else %}<form class="inline" method="post" action="/project/unsorted/hide"><button class="act">Hide</button></form>{% endif %}
+  {% if p.hidden %}<span class="caption">Hidden: it is not counted, but its tickets stay here.</span>{% endif %}
+</div>
+{% endif %}
+{% if items %}
+<form id="bulk" method="post" action="/project/unsorted/move"></form>
+<div class="scroll"><table>
+  <thead><tr><th>Pick</th><th>Ticket</th><th>Raw project</th><th>Move to</th></tr></thead>
+  <tbody>
+  {% for i in items %}
+  <tr class="plate">
+    <td><input type="checkbox" form="bulk" name="refs" value="{{ i.ref }}" aria-label="Select {{ i.ref }}"></td>
+    <td>{{ i.title }}<br><span class="mono caption">{{ i.ref }}</span></td>
+    <td class="mono">{{ raw(i) or "none" }}</td>
+    <td>
+      <form class="inline" method="post" action="/project/unsorted/move">
+        <input type="hidden" name="ref" value="{{ i.ref }}">
+        <select name="to" aria-label="Project for {{ i.ref }}">{% for c in choices %}<option value="{{ c.id }}">{{ c.title }}</option>{% endfor %}</select>
+        <label><input type="checkbox" name="remember" {{ 'checked' if raw(i) }}> Remember this</label>
+        <button class="act">Move</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<div class="actions">
+  <label for="bulk-to" class="caption">Move selected to</label>
+  <select id="bulk-to" name="to" form="bulk">{% for c in choices %}<option value="{{ c.id }}">{{ c.title }}</option>{% endfor %}</select>
+  <label><input type="checkbox" form="bulk" name="remember"> Remember this</label>
+  <button class="act primary" form="bulk">Move selected</button>
+</div>
+{% elif exists %}
+<p class="empty">Everything has a project. This page appears again when an import finds tickets without one.</p>
+{% else %}
+<p class="empty">Everything has a project. The Unsorted project does not exist yet; it is created the first time a ticket needs it, and this page appears in the navigation then.</p>
+{% endif %}
+{{ twin(twins['move']) }}
+{% endblock %}

@@ -1,0 +1,36 @@
+{# Shared pieces: the CLI twin line, a field error, and the project table body. Dict data is read with subscripts or attributes of
+   fixed names; the template lint test forbids dot-access of dict method names. #}
+{% macro twin(command) %}<p class="twin">{{ command }}</p>{% endmacro %}
+
+{% macro field_error(errors, name) %}{% if errors and errors[name] %}<p class="fielderr" id="err-{{ name }}">{{ errors[name] }}</p>{% endif %}{% endmacro %}
+
+{% macro state_badges(p) %}
+  {% if p.hidden %}<span class="badge quiet">Hidden</span>{% endif %}
+  {% if p.status == 'archived' %}<span class="badge quiet">Archived</span>{% endif %}
+  {% if p.status == 'done' %}<span class="badge quiet">Finished</span>{% endif %}
+  {% if p.status == 'paused' %}<span class="badge quiet">Paused</span>{% endif %}
+  {% if p.origin and p.origin.kind == 'sample' %}<span class="badge quiet">Sample</span>{% endif %}
+{% endmacro %}
+
+{% macro project_head(with_state) %}
+<thead><tr><th>Project</th><th>Module</th><th>Phase</th>
+  {% for s in statuses %}<th class="num">{{ status_label[s] }}</th>{% endfor %}
+  <th class="num">Ready</th><th class="num">Gates</th></tr></thead>
+{% endmacro %}
+
+{% macro project_row(p) %}
+<tr class="plate {{ 'dim' if p.status == 'paused' or p.hidden or p.status == 'archived' else '' }}">
+  <td><a href="/project/{{ p.id }}">{{ p.title }}</a> {{ state_badges(p) }}<br><span class="mono caption">{{ p.id }}</span>{% if p.group %} <span class="caption">in {{ p.group }}</span>{% endif %}</td>
+  <td>{% if p.module_title %}<span class="badge cartouche">{{ p.module_title }}</span>{% else %}<span class="badge quiet">Core</span>{% endif %}</td>
+  <td>{{ p.stage_title }}</td>
+  {% for s in statuses %}<td class="num">{{ p.counts[s] or "" }}</td>{% endfor %}
+  <td class="num">{{ p.ready_count or "" }}</td>
+  <td class="num">{{ p.pending_gates or "" }}</td>
+</tr>
+{% endmacro %}
+
+{% macro filter_links(base, current, filters) %}
+<nav class="filters" aria-label="Project filter">
+  {% for f in filters %}<a href="{{ base }}?show={{ f }}" {% if f == current %}aria-current="true"{% endif %}>{{ {'active':'Active','all':'All','paused':'Paused','finished':'Finished','archived':'Archived','hidden':'Hidden','waiting':'Waiting'}[f] }}</a>{% endfor %}
+</nav>
+{% endmacro %}

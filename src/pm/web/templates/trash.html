@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_macros.html" import twin with context %}
+{% block title %}Trash{% endblock %}
+{% block content %}
+<div style="margin-top:1.6rem"><h1>Trash</h1>
+<p class="caption">Removed projects wait here with their items. Restoring returns them. Nothing here is deleted by the web interface.</p></div>
+{% if entries %}
+<div class="scroll"><table>
+  <thead><tr><th>Project</th><th>Trashed</th><th>By</th><th>Why</th><th class="num">Items</th><th class="num">Size</th><th>Action</th></tr></thead>
+  <tbody>
+  {% for e in entries %}
+  <tr class="plate">
+    <td>{{ e.title }}<br><span class="mono caption">{{ e.slug }}</span></td>
+    <td class="mono caption">{{ e.trashed_at }}</td>
+    <td>{{ e.by }}</td>
+    <td>{{ 'Merged into ' ~ e.merged_into if e.reason == 'merge' else 'Trashed' }}</td>
+    <td class="num">{{ e['items'] }}</td>
+    <td class="num">{{ (e.size_bytes / 1024) | round(1) }} KB</td>
+    <td>
+      {% if e.reason == 'merge' %}
+        <form class="inline" method="post" action="/trash/merges/{{ e.merge_id }}/undo"><button class="act">Undo merge</button></form>
+      {% elif e.conflicts %}
+        <button class="act" disabled>Restore</button> <span class="caption">{{ e.conflicts | join(' ') }}</span>
+      {% else %}
+        <form class="inline" method="post" action="/trash/{{ e.id }}/restore"><button class="act primary">Restore</button></form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}
+<p class="empty">The trash is empty. Removed projects wait here until you purge them from the command line.</p>
+{% endif %}
+<p class="caption">To delete an entry for good, use the command line: <span class="mono">pm trash purge &lt;id&gt; --as-human --yes --confirm &lt;slug&gt;</span>. It is not available here.</p>
+{{ twin(twins['untrash']) }}
+{{ twin(twins['merge-undo']) }}
+{% endblock %}

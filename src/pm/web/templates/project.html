@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import twin, state_badges with context %}
 {% block title %}{{ p.title }}{% endblock %}
 {% block content %}
 <div style="margin-top:1.6rem">
@@ -8,10 +9,38 @@
     <span class="badge quiet">Type {{ ptype.title }}</span>
     <span class="badge quiet">Status {{ p.status }}</span>
     <span class="badge quiet">Autonomy {{ p.autonomy }}</span>
+    {% if p.group %}<span class="badge quiet">Group {{ p.group }}</span>{% endif %}
+    {% if p.hidden %}<span class="badge quiet">Hidden</span>{% endif %}
+    {% if sample %}<span class="badge quiet">Sample</span>{% endif %}
+    {% if p.system %}<span class="badge quiet">System</span>{% endif %}
     <span class="mono caption">{{ p.ref }}</span>
   </p>
-  {% if p.body %}<p class="caption">{{ p.body.strip().splitlines()[0] }}</p>{% endif %}
+  <div class="actions">
+    {% if not p.system %}<a class="act" href="/project/{{ p.id }}/edit">Edit</a>{% endif %}
+    {% if p.hidden %}<form class="inline" method="post" action="/project/{{ p.id }}/unhide"><button class="act">Unhide</button></form>
+    {% else %}<form class="inline" method="post" action="/project/{{ p.id }}/hide"><button class="act">Hide</button></form>{% endif %}
+    {% if not p.system %}
+      {% if p.status == 'archived' %}<form class="inline" method="post" action="/project/{{ p.id }}/restore"><button class="act">Restore</button></form>
+      {% else %}<a class="act" href="/project/{{ p.id }}/archive">Archive</a>{% endif %}
+      <a class="act" href="/export/{{ p.id }}.jsonl">Export</a>
+      <a class="act" href="/project/{{ p.id }}/merge">Merge into...</a>
+      <a class="act" href="/project/{{ p.id }}/trash">Trash</a>
+    {% endif %}
+  </div>
+  {{ twin('pm project hide ' ~ p.id ~ '   ·   pm project archive ' ~ p.id ~ '   ·   pm project trash ' ~ p.id ~ ' --dry-run') }}
 </div>
+
+<h2>Spec</h2>
+{% if sections %}
+<div class="spec">
+  {% for sec in sections %}
+  <section>{% if sec.heading %}<h3>{{ sec.heading }}</h3>{% endif %}{% if sec.text %}<div class="body">{{ sec.text }}</div>{% endif %}</section>
+  {% endfor %}
+</div>
+{% else %}
+<p class="empty">No spec is written. A spec states the purpose, the decisions and the open questions. Edit spec to add one.</p>
+{% endif %}
+{% if not p.system %}<p><a href="/project/{{ p.id }}/edit">Edit spec</a></p>{% endif %}
 
 <h2>Phases</h2>
 <ol class="phases">
@@ -48,20 +77,27 @@
 {% else %}<p class="empty">This project has no gates yet. A gate is requested when a phase with a human review is advanced.</p>{% endif %}
 
 <h2>Tasks and milestones</h2>
-<p class="caption">{{ total }} item{{ '' if total == 1 else 's' }}. Readiness is a human decision: agents can create items but never mark them ready.</p>
+<p class="caption">{{ total }} item{{ '' if total == 1 else 's' }}{% if shown != total %}, {{ shown }} shown{% endif %}. Readiness is a human decision: agents can create items but never mark them ready.</p>
+<nav class="filters" aria-label="Item filter">
+  {% for key, label in [('all','All'),('open','Open'),('ready','Ready'),('blocked','Blocked'),('human','Human required')] %}<a href="/project/{{ p.id }}?items={{ key }}" {% if key == item_filter %}aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>
+{% if not total %}<p class="empty">This project has no items. Add one below, or import work you already started.</p>{% endif %}
 {% for st, rows in groups %}{% if rows %}
 <h3>{{ status_label[st] }} ({{ rows|length }})</h3>
 <div class="scroll"><table>
   <thead><tr><th>Ref</th><th>Item</th><th>Pri</th><th class="num">Estimate</th><th>Depends on</th><th>Ready</th><th>Move to</th></tr></thead>
   <tbody>
   {% for i in rows %}
+  {% set locked = mirrored(i) %}
   <tr class="plate">
     <td class="mono">{{ i.ref }}</td>
     <td>{{ i.title }}
+      {% if locked %}<span class="badge quiet">{{ i.source | capitalize }}</span>{% elif i.source == 'sample' %}<span class="badge quiet">Sample</span>{% endif %}
+      {% if i['x-brain'] and i['x-brain']['ready'] %}<span class="badge alt">ready in the brain</span>{% endif %}
       {% if i.blocked %}<span class="badge quiet">Blocked</span>{% endif %}
       {% if i['human-required'] %}<span class="badge alt">Human required</span>{% endif %}
       {% if i.kind != 'task' %}<span class="badge quiet">{{ i.kind }}</span>{% endif %}
-      {% if i.body %}<details><summary class="caption">Detail</summary><div class="body">{{ i.body[:1800] }}</div></details>{% endif %}</td>
+      {% if i.body %}<details><summary class="caption">Detail</summary><div class="body">{{ i.body }}</div></details>{% endif %}</td>
     <td class="mono">{{ i.priority }}</td>
     <td class="num">{% if i.estimate %}{{ '%g' | format(i.estimate.value) }} {{ i.estimate.unit }}{% endif %}</td>
     <td class="mono caption">{% for d in i.depends_on or [] %}{{ d.split('/')[-1] }}{{ ', ' if not loop.last }}{% endfor %}</td>
@@ -69,16 +105,16 @@
       <form class="inline" method="post" action="/item/set">
         <input type="hidden" name="ref" value="{{ i.ref }}"><input type="hidden" name="field" value="ready">
         <input type="hidden" name="value" value="{{ 'false' if i.ready else 'true' }}">
-        <button class="act {{ 'primary' if i.ready else '' }}">{{ 'Ready' if i.ready else 'Not ready' }}</button>
+        <button class="act {{ 'primary' if i.ready else '' }}" {% if locked %}disabled title="This ticket belongs to the brain"{% endif %}>{{ 'Ready' if i.ready else 'Not ready' }}</button>
       </form>
     </td>
     <td>
       <form class="inline" method="post" action="/item/set">
         <input type="hidden" name="ref" value="{{ i.ref }}"><input type="hidden" name="field" value="status">
-        <select name="value" aria-label="Move {{ i.ref }} to status" onchange="this.form.submit()">
+        <select name="value" aria-label="Move {{ i.ref }} to status" {% if locked %}disabled title="This ticket belongs to the brain"{% else %}onchange="this.form.submit()"{% endif %}>
           {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if s == i.status }}>{{ status_label[s] }}</option>{% endfor %}
         </select>
-        <noscript><button class="act">Move</button></noscript>
+        {% if not locked %}<noscript><button class="act">Move</button></noscript>{% endif %}
       </form>
     </td>
   </tr>
@@ -86,13 +122,40 @@
   </tbody>
 </table></div>
 {% endif %}{% endfor %}
+{% if any_mirrored %}<p class="caption">Items from the brain are changed with bin/tickets. The next sync brings the change here.</p>{% endif %}
+
+{% if spaces %}
+<h2>Problem and solution</h2>
+<div class="cols">
+  {% for space in ['problem', 'solution'] %}
+  <div><h3>{{ space | capitalize }}</h3>
+    <ul class="plain">{% for i in spaces if i.space == space %}<li>{{ i.title }} <span class="mono caption">{{ i.ref }}</span></li>{% else %}<li>None yet.</li>{% endfor %}</ul></div>
+  {% endfor %}
+</div>
+{% endif %}
 
 <h2>Add an item</h2>
-<form method="post" action="/project/{{ p.id }}/item" class="row">
-  <input type="text" name="title" placeholder="Item title" required size="40" aria-label="Item title">
-  <select name="kind" aria-label="Kind"><option value="task">task</option>{% for k in ptype.item_kinds if k != 'task' %}<option value="{{ k }}">{{ k }}</option>{% endfor %}</select>
-  <select name="priority" aria-label="Priority"><option>P1</option><option selected>P2</option><option>P3</option></select>
+<form method="post" action="/project/{{ p.id }}/item">
+  <div class="row">
+    <input type="text" name="title" placeholder="Item title" required size="40" aria-label="Item title">
+    <select name="kind" aria-label="Kind"><option value="task">task</option>{% for k in ptype.item_kinds if k != 'task' %}<option value="{{ k }}">{{ k }}</option>{% endfor %}</select>
+    <select name="priority" aria-label="Priority"><option>P1</option><option selected>P2</option><option>P3</option></select>
+  </div>
+  <div class="row">
+    <input type="text" name="estimate_value" size="8" inputmode="decimal" placeholder="Estimate" aria-label="Estimate value">
+    <select name="estimate_unit" aria-label="Estimate unit"><option>tokens</option><option>hours</option><option>days</option><option>points</option></select>
+  </div>
+  <div class="field"><label for="item-body">Body (optional)</label><textarea id="item-body" name="body" style="min-height:5rem"></textarea></div>
   <button class="act primary">Add item</button>
 </form>
 <p class="caption">New items are never ready. Export this project from the <a href="/interchange">Interchange</a> page or at <a href="/export/{{ p.id }}.jsonl">/export/{{ p.id }}.jsonl</a>.</p>
+{{ twin(twins['item']) }}
+
+<h2>Narrative</h2>
+{% if log %}{% for line in log %}<p class="logline">{{ line }}</p>{% endfor %}{% else %}<p class="empty">Nothing has been logged on this project yet.</p>{% endif %}
+<form method="post" action="/project/{{ p.id }}/log" class="row">
+  <input type="text" name="text" size="60" maxlength="500" required placeholder="A short note" aria-label="Add a note">
+  <button class="act">Add a note</button>
+</form>
+{{ twin(twins['log']) }}
 {% endblock %}

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Result{% endblock %}
+{% block content %}
+<div style="margin-top:1.6rem"><h1>{{ label }}: {{ result.done|length }} done, {{ result.skipped|length }} skipped</h1></div>
+{% if result.done %}<h2>Done</h2><ul class="plain">{% for s in result.done %}<li><a href="/project/{{ s }}">{{ s }}</a></li>{% endfor %}</ul>{% endif %}
+{% if result.skipped %}<h2>Skipped</h2><ul class="plain">{% for s in result.skipped %}<li><span class="mono">{{ s.slug }}</span>: {{ s.reason }}</li>{% endfor %}</ul>{% endif %}
+<p class="caption">Each project was handled as its own operation with its own event. The tickets in the source system are not changed.</p>
+<div class="actions"><a class="act primary" href="/projects/cleanup">Back to Cleanup</a><a class="act" href="/projects?show=all">All projects</a><a class="act" href="/trash">Trash</a></div>
+{% endblock %}

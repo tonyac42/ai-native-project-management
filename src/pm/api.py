@@ -4,7 +4,7 @@ Humans act through the web UI. Bodies use the same field names as the interchang
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
-from . import __version__, interchange
+from . import __version__, interchange, lifecycle
 from .errors import Actor, PMError
 from .store import Store
 
@@ -26,6 +26,20 @@ def reset_store() -> None:
 
 def actor_of(request: Request) -> Actor:
     return Actor(request.headers.get("x-pm-actor", "api-agent")[:40], "agent", "api")
+
+
+async def json_body(request: Request) -> dict:
+    """Read an optional JSON object body: an empty body is an empty dict, anything else must be an object."""
+    raw = await request.body()
+    if not raw.strip():
+        return {}
+    try:
+        b = await request.json()
+    except ValueError:
+        raise PMError("USAGE", "The request body is not valid JSON.")
+    if not isinstance(b, dict):
+        raise PMError("USAGE", "The request body must be a JSON object.")
+    return b
 
 
 def ok(data, **extra):
@@ -54,9 +68,8 @@ def modules():
 
 
 @router.get("/projects")
-def projects():
-    st = store()
-    return ok([st.project_summary(p) for p in st.query("project")])
+def projects(show: str = "all", q: str = "", sort: str = "title"):
+    return ok(lifecycle.project_rows(store(), show, q, sort, include_system=True))
 
 
 @router.get("/projects/{slug}")
@@ -71,14 +84,73 @@ async def project_new(request: Request):
     b = await request.json()
     if not b.get("slug") and not b.get("title"):
         raise PMError("USAGE", "A project needs a slug or a title.")
+    body = lifecycle.starting_body(b.get("body", ""), bool(b.get("outline"))) if b.get("outline") else b.get("body", "")
     p = store().project_new(b.get("slug") or b["title"], b.get("title") or b["slug"], actor_of(request), b.get("module"),
-                            b.get("project_type"), b.get("autonomy", "propose"), b.get("body", ""))
+                            b.get("project_type"), b.get("autonomy", "propose"), body, method=b.get("method"), group=b.get("group"))
     return ok(p)
 
 
 @router.patch("/projects/{slug}")
-async def project_set(slug: str, request: Request):
-    return ok(store().project_set(slug, await request.json(), actor_of(request)))
+async def project_set(slug: str, request: Request, dry_run: bool = False):
+    return ok(store().project_set(slug, await request.json(), actor_of(request), dry_run=dry_run))
+
+
+@router.post("/projects/{slug}/hide")
+def project_hide(slug: str, request: Request):
+    return ok(lifecycle.hide(store(), slug, actor_of(request)))
+
+
+@router.post("/projects/{slug}/unhide")
+def project_unhide(slug: str, request: Request):
+    return ok(lifecycle.unhide(store(), slug, actor_of(request)))
+
+
+@router.post("/projects/{slug}/archive")
+async def project_archive(slug: str, request: Request):
+    b = await json_body(request)
+    return ok(lifecycle.archive(store(), slug, actor_of(request), dry_run=bool(b.get("dry_run"))))
+
+
+@router.post("/projects/{slug}/restore")
+def project_restore(slug: str, request: Request):
+    return ok(lifecycle.restore(store(), slug, actor_of(request)))
+
+
+@router.post("/projects/{slug}/trash")
+async def project_trash(slug: str, request: Request):
+    b = await json_body(request)
+    return ok(lifecycle.trash_project(store(), slug, actor_of(request), b.get("confirm"), bool(b.get("dry_run"))))
+
+
+@router.post("/projects/{slug}/merge")
+async def project_merge(slug: str, request: Request):
+    b = await json_body(request)
+    if not b.get("into"):
+        raise PMError("USAGE", "A merge needs a target: {\"into\": \"<slug>\"}.")
+    return ok(lifecycle.merge(store(), slug, str(b["into"]), actor_of(request), bool(b.get("dry_run"))))
+
+
+@router.post("/merges/{merge_id}/undo")
+async def merge_undo(merge_id: str, request: Request):
+    b = await json_body(request)
+    return ok(lifecycle.merge_undo(store(), merge_id, actor_of(request), bool(b.get("force")), bool(b.get("dry_run"))))
+
+
+@router.post("/projects/{slug}/log")
+async def project_log(slug: str, request: Request):
+    b = await json_body(request)
+    return ok(store().project_log(slug, str(b.get("text", "")), actor_of(request)))
+
+
+@router.get("/trash")
+def trash():
+    return ok(lifecycle.trash_entries(store()))
+
+
+@router.post("/trash/{entry}/restore")
+async def trash_restore(entry: str, request: Request):
+    b = await json_body(request)
+    return ok(lifecycle.trash_restore(store(), entry, actor_of(request), bool(b.get("dry_run"))))
 
 
 @router.post("/projects/{slug}/stage/next")
@@ -87,8 +159,8 @@ def stage_next(slug: str, request: Request):
 
 
 @router.get("/items")
-def items(project: str | None = None, status: str | None = None, ready: bool | None = None):
-    return ok(store().query("item", project=project, status=status, ready=ready))
+def items(project: str | None = None, status: str | None = None, ready: bool | None = None, include_archived: bool = False):
+    return ok(store().items(project, status, ready, include_archived))
 
 
 @router.post("/items")

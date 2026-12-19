@@ -3,15 +3,83 @@
   "$id": "https://example.invalid/pm-format/1.0/project.json",
   "title": "PM project",
   "type": "object",
-  "required": ["title", "status"],
+  "required": [
+    "title",
+    "status"
+  ],
   "properties": {
-    "type": { "const": "project" },
-    "title": { "type": "string" },
-    "project_type": { "type": "string" },
-    "module": { "type": ["string", "null"] },
-    "method": { "type": ["string", "null"] },
-    "status": { "enum": ["active", "paused", "done", "archived"] },
-    "stage": { "type": ["string", "null"] },
-    "autonomy": { "enum": ["advise", "propose", "gated"] }
+    "type": {
+      "const": "project"
+    },
+    "title": {
+      "type": "string"
+    },
+    "project_type": {
+      "type": "string"
+    },
+    "module": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "method": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "status": {
+      "enum": [
+        "active",
+        "paused",
+        "done",
+        "archived"
+      ]
+    },
+    "stage": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "autonomy": {
+      "enum": [
+        "advise",
+        "propose",
+        "gated"
+      ]
+    },
+    "hidden": {
+      "type": "boolean"
+    },
+    "group": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "system": {
+      "type": "boolean"
+    },
+    "origin": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "manual",
+            "import",
+            "sample",
+            "merge"
+          ]
+        },
+        "ref": {
+          "type": "string"
+        }
+      }
+    }
   }
 }

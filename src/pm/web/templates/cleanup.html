@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "_macros.html" import twin with context %}
+{% block title %}Cleanup{% endblock %}
+{% block content %}
+<div style="margin-top:1.6rem"><h1>Cleanup</h1>
+<p class="caption">Decide about many projects at once. Nothing happens until you confirm on the next page, and the tickets in the source system are never changed.</p></div>
+{% if not rows and not flag %}
+<p class="empty">No projects yet. A project is a unit of work with its own phases and items. Create one, or import work you already started.</p>
+<div class="actions"><a class="act primary" href="/projects/new">New project</a><a class="act" href="/interchange">Import</a></div>
+{% else %}
+{% if not has_imported %}<p class="empty">Nothing came from an import, so there is nothing to clean up. Projects made here are listed below if you want to hide, archive, merge or trash them.</p>{% endif %}
+<nav class="filters" aria-label="Flag filter">
+  <a href="/projects/cleanup" {% if not flag %}aria-current="true"{% endif %}>All</a>
+  {% for f in all_flags %}<a href="/projects/cleanup?flag={{ f | urlencode }}" {% if f == flag %}aria-current="true"{% endif %}>{{ f }}</a>{% endfor %}
+  {% if 'Single ticket' in all_flags %}<a href="/projects/cleanup?select=Single%20ticket">Select all single-ticket projects</a>{% endif %}
+</nav>
+<form method="get" action="/projects/cleanup/confirm">
+  <div class="scroll"><table>
+    <thead><tr><th><span class="caption">Pick</span></th><th>Project</th><th>Source</th><th class="num">Items</th><th class="num">Mirrored</th><th>Last activity</th><th>Flags</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr class="plate {{ 'dim' if r.state in ('hidden','archived') }}">
+      <td><input type="checkbox" name="slugs" value="{{ r.slug }}" id="pick-{{ r.slug }}" aria-label="Select {{ r.title }}" {{ 'checked' if select_flag and select_flag in r.flags }}></td>
+      <td><label for="pick-{{ r.slug }}">{{ r.title }}</label>
+        {% if r.hidden %}<span class="badge quiet">Hidden</span>{% endif %}{% if r.status == 'archived' %}<span class="badge quiet">Archived</span>{% endif %}<br>
+        <span class="mono caption">{{ r.slug }}</span>{% if r.group %} <span class="caption">in {{ r.group }}</span>{% endif %}</td>
+      <td>{{ r.origin.kind }}{% if r.origin.ref %} <span class="caption">({{ r.origin.ref }})</span>{% endif %}</td>
+      <td class="num">{{ r['items'] }}</td><td class="num">{{ r.mirrored_items }}</td>
+      <td class="mono caption">{{ r.last_activity[:10] }}</td>
+      <td>{% for f in r.flags %}<span class="badge quiet">{{ f }}</span> {% endfor %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="empty">No project has this flag. <a href="/projects/cleanup">Show all.</a></td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <div class="actions">
+    <button class="act" name="action" value="hide">Hide</button>
+    <button class="act" name="action" value="archive">Archive</button>
+    <button class="act" name="action" value="trash">Trash</button>
+    <span><label for="into" class="caption">Merge into</label>
+    <select id="into" name="into"><option value="">Choose a project</option>{% for t in targets %}<option value="{{ t.slug }}">{{ t.title }}</option>{% endfor %}</select>
+    <button class="act" name="action" value="merge">Merge into...</button></span>
+  </div>
+  <p class="caption">Each action opens a confirmation page that lists the selected projects and the exact effect.</p>
+</form>
+{{ twin(twins['hide']) }}
+{% endif %}
+{% endblock %}

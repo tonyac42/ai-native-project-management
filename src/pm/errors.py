@@ -10,6 +10,7 @@ CODES = {
     "NOT_FOUND": (5, 404),
     "CONFLICT": (6, 409),
     "STORAGE_GUARD": (7, 503),
+    "READ_ONLY": (8, 403),
     "ERROR": (1, 500),
 }
 

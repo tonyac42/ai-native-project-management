@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import twin, field_error with context %}
+{% block title %}Confirm {{ label | lower }}{% endblock %}
+{% block content %}
+<div style="margin-top:1.6rem"><h1>{{ label }}{% if action == 'merge' %} {{ into }}{% endif %}: {{ rows|length }} project{{ '' if rows|length == 1 else 's' }}</h1>
+<p class="caption">Each project is handled on its own, with its own event. Check the list, then confirm.</p></div>
+{% if missing %}<p class="error">Not found, and left out: {{ missing | join(', ') }}.</p>{% endif %}
+<h2>What will change</h2>
+<ul class="plain">
+  {% if action == 'hide' %}<li>Each project is hidden: it leaves the Bridge and the header counts. Data, items and gates are kept.</li>{% endif %}
+  {% if action == 'archive' %}<li>Each project becomes Archived. Pending gates stay pending and are listed on the Bridge.</li>{% endif %}
+  {% if action == 'trash' %}<li>Each project folder moves to the trash and a rule keeps imports from bringing it back.</li>{% endif %}
+  {% if action == 'merge' %}<li>Every record of each project moves into {{ into }}. Each merge can be undone from the trash page.</li>{% endif %}
+  <li>The tickets in the source system are not changed.</li>
+</ul>
+<form method="post" action="/projects/cleanup/apply">
+  <input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="into" value="{{ into }}">
+  <div class="scroll"><table>
+    <thead><tr><th>Project</th><th class="num">Items</th><th class="num">Mirrored</th><th class="num">Gates</th><th class="num">Pending</th><th class="num">Log lines</th>{% if action == 'trash' %}<th>Confirm</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr class="plate">
+      <td>{{ r.title }}<br><span class="mono caption">{{ r.slug }}</span><input type="hidden" name="slugs" value="{{ r.slug }}"></td>
+      <td class="num">{{ r['items'] }}</td><td class="num">{{ r.mirrored_items }}</td><td class="num">{{ r.gates }}</td><td class="num">{{ r.pending_gates or '' }}</td><td class="num">{{ r.log_lines }}</td>
+      {% if action == 'trash' %}<td>{% if r.needs_typed_slug %}
+        <label for="c-{{ r.slug }}" class="caption">Type <span class="mono">{{ r.slug }}</span> ({{ r.pm_owned_items }} only in this app)</label><br>
+        <input type="text" id="c-{{ r.slug }}" name="confirm__{{ r.slug }}" autocomplete="off" class="mono" aria-describedby="{{ 'err-c-' ~ r.slug if errors[r.slug] }}">
+        {% if errors[r.slug] %}<p class="fielderr" id="err-c-{{ r.slug }}">{{ errors[r.slug] }}</p>{% endif %}
+        {% else %}<span class="caption">No typing needed.</span>{% endif %}</td>{% endif %}
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <div class="actions"><button class="act primary" {% if not rows %}disabled{% endif %}>Confirm</button><a class="act" href="/projects/cleanup">Cancel</a></div>
+</form>
+{% endblock %}

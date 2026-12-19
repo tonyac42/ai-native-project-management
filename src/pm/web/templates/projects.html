@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_macros.html" import twin, project_row, project_head, filter_links with context %}
+{% block title %}Projects{% endblock %}
+{% block content %}
+<div style="margin-top:1.6rem"><h1>Projects</h1>
+<p class="caption">Every project in the store. Hidden and archived projects stay here under their filters; their data, items and gates are kept.</p></div>
+
+{% if not any_projects %}
+<p class="empty">No projects yet. A project is a unit of work with its own phases and items. Create one, or import work you already started.</p>
+<div class="actions"><a class="act primary" href="/projects/new">New project</a><a class="act" href="/interchange">Import</a></div>
+{{ twin('pm project new <slug> --title "..."') }}
+{% else %}
+<div class="toolbar">
+  {{ filter_links("/projects", show, filters) }}
+  <div class="actions"><a class="act primary" href="/projects/new">New project</a><a class="act" href="/projects/cleanup">Cleanup</a><a class="act" href="/trash">Trash{% if trash_count %} ({{ trash_count }}){% endif %}</a></div>
+</div>
+<form class="toolbar" method="get" action="/projects">
+  <input type="hidden" name="show" value="{{ show }}">
+  <span><label for="q" class="caption">Search</label> <input type="text" id="q" name="q" value="{{ q }}" size="24" placeholder="title or slug"></span>
+  <span><label for="sort" class="caption">Sort</label>
+    <select id="sort" name="sort" onchange="this.form.submit()">
+      {% for key, label in [("title","Title"),("last","Last activity"),("open","Open items"),("group","Group")] %}<option value="{{ key }}" {{ 'selected' if key == sort }}>{{ label }}</option>{% endfor %}
+    </select></span>
+  <button class="act">Apply</button>
+</form>
+{% if projects %}
+<div class="scroll"><table>
+  <thead><tr><th>Project</th><th>Module</th><th>Phase</th><th class="num">Open</th><th>Last activity</th><th>Actions</th></tr></thead>
+  <tbody>
+  {% for p in projects %}
+  <tr class="plate {{ 'dim' if p.status != 'active' or p.hidden else '' }}">
+    <td><a href="/project/{{ p.id }}">{{ p.title }}</a> {% if p.hidden %}<span class="badge quiet">Hidden</span>{% endif %}{% if p.status in ('archived','done','paused') %}<span class="badge quiet">{{ {'archived':'Archived','done':'Finished','paused':'Paused'}[p.status] }}</span>{% endif %}<br><span class="mono caption">{{ p.id }}</span>{% if p.group %} <span class="caption">in {{ p.group }}</span>{% endif %}</td>
+    <td>{% if p.module_title %}<span class="badge cartouche">{{ p.module_title }}</span>{% else %}<span class="badge quiet">Core</span>{% endif %}</td>
+    <td>{{ p.stage_title }}</td>
+    <td class="num">{{ p.open_items or "" }}</td>
+    <td class="mono caption">{{ p.last_activity[:10] }}</td>
+    <td>
+      <a href="/project/{{ p.id }}">Open</a> ·
+      <a href="/project/{{ p.id }}/edit">Edit</a> ·
+      {% if p.hidden %}<form class="inline" method="post" action="/project/{{ p.id }}/unhide"><input type="hidden" name="next" value="/projects?show={{ show }}"><button class="link">Unhide</button></form>
+      {% else %}<form class="inline" method="post" action="/project/{{ p.id }}/hide"><input type="hidden" name="next" value="/projects?show={{ show }}"><button class="link">Hide</button></form>{% endif %} ·
+      {% if p.status == 'archived' %}<form class="inline" method="post" action="/project/{{ p.id }}/restore"><input type="hidden" name="next" value="/projects?show={{ show }}"><button class="link">Restore</button></form>
+      {% else %}<a href="/project/{{ p.id }}/archive">Archive</a>{% endif %} ·
+      <a href="/export/{{ p.id }}.jsonl">Export</a> ·
+      <a href="/project/{{ p.id }}/trash">Trash</a>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}
+<p class="empty">No projects match this filter. <a href="/projects?show=all">Show all projects.</a></p>
+{% endif %}
+{{ twin('pm project list --show ' ~ show) }}
+{% endif %}
+{% endblock %}

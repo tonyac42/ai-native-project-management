@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import twin with context %}
+{% block title %}Preview for {{ p.title }}{% endblock %}
+{% block content %}
+<div style="margin-top:1.6rem"><h1>Preview: change type of {{ p.title }}</h1>
+<p class="caption">Nothing has been saved. Check how the current phase maps onto the new type, then confirm.</p></div>
+<h2>Phase mapping</h2>
+<p>Current phase: <b>{{ plan.stage.current or 'none' }}</b>.
+  {% if plan.stage.kept %}The new type has this phase, so it is kept.
+  {% else %}The new type does not have it{% if not plan.stage.current_known %} (it is not a phase of the current type either){% endif %}. The project moves to <b>{{ plan.stage.new or 'none' }}</b>.{% endif %}</p>
+<p class="caption">Phases of {{ plan.stage.type_title }}:</p>
+<ol class="plain">{% for s in plan.stage.new_stages %}<li>{{ loop.index }}. {{ s.title }} <span class="mono caption">{{ s.id }}</span></li>{% endfor %}</ol>
+<h2>What stays as it is</h2>
+<ul class="plain">
+  <li>Pending gates stay pending. {% if plan.orphan_gates %}These name a phase the new type does not have, and show the stored phase id as plain text:
+    {% for g in plan.orphan_gates %}<span class="mono">{{ g.id }}</span> ({{ g.stage }}){{ ', ' if not loop.last }}{% endfor %}.{% else %}None of them is affected.{% endif %}</li>
+  <li>Items keep their kinds{% if plan.unknown_item_kinds %}, including kinds the new type does not know: <span class="mono">{{ plan.unknown_item_kinds | join(', ') }}</span>{% endif %}. Nothing is deleted.</li>
+  {% if plan.changes['method'] is none and p.method %}<li>The method {{ p.method }} is not offered by the new module, so it is cleared.</li>{% endif %}
+</ul>
+<form method="post" action="/project/{{ p.id }}/edit">
+  {% for k in ['title','status','module','project_type','method','autonomy','group','body'] %}<input type="hidden" name="{{ k }}" value="{{ values[k] }}">{% endfor %}
+  <input type="hidden" name="confirm" value="1">
+  <div class="actions"><button class="act primary">Confirm and save</button><a class="act" href="/project/{{ p.id }}/edit">Back to the form</a></div>
+  {{ twin(twins['edit'] ~ '   (add --dry-run to preview)') }}
+</form>
+{% endblock %}
