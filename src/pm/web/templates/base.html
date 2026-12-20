@@ -1,3 +1,4 @@
+{% from "_macros.html" import house_controls with context -%}
 <!doctype html>
 <html lang="en" data-house="console" data-ground="dark">
 <head>
@@ -23,22 +24,15 @@
       <li class="{{ 'lit' if header.storage_ok else 'warn' }}">Storage <b>{{ 'verified' if header.storage_ok else 'unverified' }}</b></li>
     </ul>
   </header>
-  <div class="controls">
-    <ul class="houses" role="tablist" aria-label="House">
-      {% for key, label in [("console","Console"),("cartotheca","Cartotheca"),("apothecary","Apothecary"),("scriptorium","Scriptorium"),("regatta","Regatta"),("belvedere","Belvedere"),("fitzgerald","Fitzgerald")] %}
-      <li><button type="button" role="tab" data-house="{{ key }}" aria-selected="{{ 'true' if key == 'console' else 'false' }}">{{ label }}</button></li>
-      {% endfor %}
-    </ul>
-    <div class="rocker" role="group" aria-label="Ground">
-      <button type="button" data-ground="dark" aria-pressed="true">Dark</button>
-      <button type="button" data-ground="light" aria-pressed="false">Light</button>
-    </div>
-  </div>
+  {{ house_controls() }}
   <nav class="primary" aria-label="Primary">
     <a href="/" {% if page in ('dashboard',) %}aria-current="page"{% endif %}>Bridge</a>
     <a href="/projects" {% if page in ('projects','project') %}aria-current="page"{% endif %}>Projects</a>
     {% if header.unsorted %}<a href="/project/unsorted" {% if page == 'unsorted' %}aria-current="page"{% endif %}>Unsorted {{ header.unsorted }}</a>{% endif %}
-    <a href="/interchange" {% if page == 'interchange' %}aria-current="page"{% endif %}>Interchange</a>
+    <a href="/inbox" {% if page == 'inbox' %}aria-current="page"{% endif %}>Inbox{% if header.open_questions %} {{ header.open_questions }}{% endif %}</a>
+    <a href="/approvals" {% if page == 'approvals' %}aria-current="page"{% endif %}>Approvals{% if header.pending_gates %} {{ header.pending_gates }}{% endif %}</a>
+    <a href="/import" {% if page == 'import' %}aria-current="page"{% endif %}>Import</a>
+    <a href="/settings" {% if page == 'settings' %}aria-current="page"{% endif %}>Settings</a>
     <a href="/reference" {% if page == 'reference' %}aria-current="page"{% endif %}>Interface reference</a>
   </nav>
   {% if notice %}

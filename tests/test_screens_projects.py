@@ -94,7 +94,7 @@ def test_s0_autonomy_shows_the_project_in_view(client, store):
 # ---------- S1: Bridge ----------
 def test_s1_empty_store_shows_two_buttons_and_no_table(client):
     html = client.get("/").text
-    assert "No projects yet." in html and 'href="/projects/new"' in html and 'href="/interchange"' in html
+    assert "No projects yet." in html and 'href="/projects/new"' in html and 'href="/import"' in html
     assert "<table" not in html and "pm project new" in html
 
 

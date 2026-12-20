@@ -76,5 +76,5 @@ tests/
 
 ## Status
 
-v0.2 is in progress: no login of its own (put it behind a private gate), no API tokens, no prompts, runs or backups yet. Project lifecycle and import field ownership and rules are built; the import review pages are next.
+v0.2 is built: project lifecycle, import field ownership and rules, web hardening, the item page, Import review, Settings, Inbox and Approvals. There is no login of its own (put it behind a private gate), and there are no API tokens, prompts, runs or backups yet. See docs/screens.md for the pages and `scripts/walkthrough.py` for the acceptance walk-through.
 The licence is not chosen yet.

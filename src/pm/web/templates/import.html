@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_macros.html" import twin with context %}
+{% block title %}Import{% endblock %}
+{% block content %}
+<div style="margin-top:1.6rem"><h1>Import</h1>
+<p class="caption">Bring in work from outside and see what would change before anything changes. This page only checks. Applying happens on the review page, by a person.</p></div>
+
+<h2>Check a bundle</h2>
+{% if error %}<p class="error" id="import-error">{{ error }}</p>{% endif %}
+<form method="post" action="/import/check" enctype="multipart/form-data">
+  <div class="field"><label for="bundle">Bundle text</label>
+    <textarea id="bundle" name="bundle" spellcheck="false" aria-describedby="bundle-hint" placeholder="JSON lines, a JSON array, or a fenced pm-bundle block">{{ text }}</textarea>
+    <p class="hint" id="bundle-hint">Or choose a file below, up to 5 MB.</p></div>
+  <div class="field"><label for="bundle_file">Bundle file</label><input type="file" id="bundle_file" name="bundle_file"></div>
+  <fieldset><legend>Mode</legend>
+    <label class="radio"><input type="radio" name="mode" value="upsert" checked> Upsert <span>Create what is new and update what the source owns. The default.</span></label>
+    <label class="radio"><input type="radio" name="mode" value="create-only"> Create only <span>Add new records and leave existing ones alone.</span></label>
+  </fieldset>
+  <div class="actions"><button class="act primary">Check (dry run)</button></div>
+</form>
+{{ twin(twins['check']) }}
+{% if not text %}<p class="empty">Paste a bundle or upload a file. Nothing changes until you review the result and apply it.</p>{% endif %}
+
+<h2>Sync from a ticket folder</h2>
+<p>The folder is read on the host by a script, because the app container does not mount it. The script checks the folder and can save the plan here for review.</p>
+<pre>scripts/populate-from-folder.sh &lt;tickets-dir&gt; --stage</pre>
+{{ twin(twins['folder']) }}
+{% if last %}
+<p><strong>Last sync:</strong> {{ last.at }} by {{ last.by }}. Folder <span class="mono">{{ last.source.folder }}</span>{% if last.source.branch %}, branch <span class="mono">{{ last.source.branch }}</span>{% endif %}{% if last.source.commit %}, commit <span class="mono">{{ last.source.commit }}</span>{% endif %}.
+  Created {{ last.counts.create }}, updated {{ last.counts["update"] }}, skipped {{ last.counts.skip }}{% if last.kept_local %}, kept {{ last.kept_local }} local field{{ '' if last.kept_local == 1 else 's' }}{% endif %}.</p>
+{% else %}<p class="empty">No ticket folder has been synced yet.</p>{% endif %}
+
+<h2>Staged plans</h2>
+{% if staged %}
+<div class="scroll"><table>
+  <thead><tr><th>Plan</th><th>Source</th><th>Saved</th><th>Expires</th><th class="num">Create</th><th class="num">Update</th></tr></thead>
+  <tbody>{% for s in staged %}<tr class="plate">
+    <td><a href="/import/plans/{{ s.id }}" class="mono">{{ s.id }}</a></td>
+    <td>{{ s.source.folder or s.source.bundle or '' }}</td><td class="mono">{{ s.created }}</td><td class="mono">{{ s.expires }}</td>
+    <td class="num">{{ s.counts.create }}</td><td class="num">{{ s.counts["update"] }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<p class="empty">No plan is waiting for review. A plan saved by the command line appears here for 7 days.</p>{% endif %}
+<p><a href="/import/history">Import history</a></p>
+{% endblock %}

@@ -10,7 +10,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, importing, interchange, lifecycle
+from . import __version__, interchange, lifecycle
 from .api import store
 from .errors import PMError
 from .hardening import web_actor
@@ -40,6 +40,16 @@ NOTICES = {
     "item-added": ("Item added. It is not ready until a human decides.", None),
     "item-moved": ("Item moved.", None),
     "items-moved": ("Items moved.", None),
+    "item-logged": ("Log line added.", None),
+    "item-updated": ("Item saved.", None),
+    "question-answered": ("Answer saved.", None),
+    "import-applied": ("Import applied.", None),
+    "import-discarded": ("The plan was discarded. Nothing changed.", None),
+    "choices-saved": ("Choices saved. Check the counts below, then apply.", None),
+    "rules-removed": ("Rule removed. The next import will use the change.", None),
+    "sample-loaded": ("Sample project loaded.", None),
+    "sample-removed": ("Sample data moved to the trash.", None),
+    "index-rebuilt": ("Index rebuilt.", None),
 }
 _REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:_-]{0,79}$")
 
@@ -84,6 +94,7 @@ class Header:
     storage_ok: bool
     hidden: int = 0
     unsorted: int = 0
+    open_questions: int = 0
     modules: list = field(default_factory=list)
 
 
@@ -94,7 +105,8 @@ def build_header(st, autonomy: str | None = None) -> Header:
     chk = s["storage"]
     return Header(projects=s["counted_projects"], open_items=s["open_items"], pending_gates=s["counted_pending_gates"],
                   autonomy=autonomy or "per project", storage_ok=bool(chk["sentinel"] and chk["separate_filesystem"]),
-                  hidden=s["hidden_projects"], unsorted=len(lifecycle.unsorted_items(st)), modules=list(s["modules"]))
+                  hidden=s["hidden_projects"], unsorted=len(lifecycle.unsorted_items(st)),
+                  open_questions=len(st.questions("open")), modules=list(s["modules"]))
 
 
 def render(request: Request, name: str, status_code: int = 200, **ctx):
@@ -170,34 +182,19 @@ def item_set(ref: str = Form(...), field: str = Form(...), value: str = Form(...
 
 
 @router.post("/gate/{gate_id}/{decision}")
-def gate_decide(gate_id: str, decision: str, next: str = Form("")):
+def gate_decide(gate_id: str, decision: str, next: str = Form(""), reason: str = Form("")):
     if decision not in ("approve", "reject"):
         raise PMError("USAGE", "A gate can be approved or rejected.")
-    g = store().gate_decide(gate_id, decision == "approve", web_actor())
+    g = store().gate_decide(gate_id, decision == "approve", web_actor(), reason)
     return back(next, f"/project/{g['project']}")
 
 
 @router.get("/interchange")
-def interchange_page(request: Request, result=None):
+def interchange_page(request: Request):
+    """Export downloads and the format at a glance. Importing is on the Import page, which always reviews before applying."""
     st = store()
     return render(request, "interchange.html", page="interchange", projects=[p["id"] for p in st.query("project")],
-                  schemas=interchange.schema_names(), types=interchange.TYPES, result=result, text="")
-
-
-@router.post("/interchange")
-def interchange_run(request: Request, bundle: str = Form(""), action: str = Form("dry-run")):
-    st = store()
-    result, err = None, None
-    try:
-        header, recs = interchange.read_bundle(text=bundle)
-        pl = importing.build_bundle_plan(st, header, recs)
-        applied = interchange.apply(st, pl, web_actor(), header.get("id", "pasted")) if action == "apply" else None
-        result = {"counts": pl["counts"], "operations": pl["operations"], "errors": pl["errors"], "applied": applied,
-                  "applied_mode": action == "apply"}
-    except PMError as e:
-        err = e.message + (" " + e.hint if e.hint else "")
-    return render(request, "interchange.html", page="interchange", projects=[p["id"] for p in st.query("project")],
-                  schemas=interchange.schema_names(), types=interchange.TYPES, result=result, error=err, text=bundle)
+                  schemas=interchange.schema_names(), types=interchange.TYPES)
 
 
 @router.get("/export/{slug}.jsonl")

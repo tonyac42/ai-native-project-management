@@ -91,13 +91,13 @@
   {% set locked = mirrored(i) %}
   <tr class="plate">
     <td class="mono">{{ i.ref }}</td>
-    <td>{{ i.title }}
+    <td><a href="/item/{{ i.ref }}">{{ i.title }}</a>
       {% if locked %}<span class="badge quiet">{{ i.source | capitalize }}</span>{% elif i.source == 'sample' %}<span class="badge quiet">Sample</span>{% endif %}
       {% if i['x-brain'] and i['x-brain']['ready'] %}<span class="badge alt">ready in the brain</span>{% endif %}
       {% if i.blocked %}<span class="badge quiet">Blocked</span>{% endif %}
       {% if i['human-required'] %}<span class="badge alt">Human required</span>{% endif %}
       {% if i.kind != 'task' %}<span class="badge quiet">{{ i.kind }}</span>{% endif %}
-      {% if i.body %}<details><summary class="caption">Detail</summary><div class="body">{{ i.body }}</div></details>{% endif %}</td>
+      {% if i.body %}<a class="caption" href="/item/{{ i.ref }}">Open the full detail</a>{% endif %}</td>
     <td class="mono">{{ i.priority }}</td>
     <td class="num">{% if i.estimate %}{{ '%g' | format(i.estimate.value) }} {{ i.estimate.unit }}{% endif %}</td>
     <td class="mono caption">{% for d in i.depends_on or [] %}{{ d.split('/')[-1] }}{{ ', ' if not loop.last }}{% endfor %}</td>

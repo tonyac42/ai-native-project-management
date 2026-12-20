@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_macros.html" import twin with context %}
+{% block title %}Inbox{% endblock %}
+{% block content %}
+<div style="margin-top:1.6rem"><h1>Inbox</h1>
+<p class="caption">Questions that are waiting for you, grouped by project, newest first. Answer here; the answer is written into the question record.</p></div>
+{% if groups %}
+{% for slug, title, rows in groups %}
+<h2>{% if slug %}<a href="/project/{{ slug }}">{{ title }}</a>{% else %}{{ title }}{% endif %}</h2>
+{% for q in rows %}
+<section class="plate qa">
+  <h3>{{ q.id }} <span class="caption">asked by {{ q.asked_by or 'unknown' }} on {{ (q.created or '')[:10] }}</span></h3>
+  {% if q.body %}<div class="body"><strong>Context</strong><br>{{ q.body }}</div>{% endif %}
+  <p class="question">{{ q.title }}</p>
+  {% for l in q.links or [] %}{% if l.ref.startswith('brain:item/') or l.ref.startswith('pm:item/') %}<p class="caption">About <a href="/item/{{ l.ref }}">{{ l.ref }}</a></p>{% endif %}{% endfor %}
+  <form method="post" action="/inbox/{{ q.id }}/answer">
+    <input type="hidden" name="next" value="/inbox">
+    <div class="field"><label for="a-{{ q.id }}">Answer</label><textarea id="a-{{ q.id }}" name="answer" required></textarea></div>
+    <button class="act primary">Save answer</button>
+  </form>
+</section>
+{% endfor %}
+{% endfor %}
+{{ twin(twins['answer']) }}
+{% else %}
+<p class="empty">No question is waiting for you.</p>
+<p class="caption">An agent or a person asks one with the command below, or over the API. It then appears here.</p>
+{{ twin('pm question add "..." --project <slug>') }}
+{% endif %}
+{% if answered %}
+<details><summary>Answered ({{ answered | length }})</summary>
+  {% for q in answered %}
+  <section class="plate qa">
+    <h3>{{ q.id }} <span class="caption">answered by {{ q.answered_by }} on {{ (q.answered or '')[:10] }}</span></h3>
+    <p class="question">{{ q.title }}</p>
+    <div class="body">{{ q.answer }}</div>
+  </section>
+  {% endfor %}
+</details>
+{% endif %}
+{% endblock %}

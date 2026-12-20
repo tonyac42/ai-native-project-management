@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% from "_macros.html" import twin, house_controls with context %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<div style="margin-top:1.6rem"><h1>Settings</h1>
+<p class="caption">Appearance, sample data, import rules, the index and storage.</p></div>
+
+<h2>Appearance</h2>
+<p class="caption">The house and the ground are kept in this browser only.</p>
+{{ house_controls() }}
+
+<h2>Sample data</h2>
+<p>One small fictional project that shows the app with a different module. It is never loaded by an import.</p>
+{% if sample.loaded %}
+<p>Loaded: {{ sample.projects | join(', ') }}, {{ sample['items'] }} item{{ '' if sample['items'] == 1 else 's' }}.</p>
+<form method="post" action="/settings/sample/remove"><button class="act">Remove sample data</button></form>
+{% else %}
+<p>Not loaded. Loading adds {{ sample.would_add.projects }} project and {{ sample.would_add['items'] }} items.</p>
+<form method="post" action="/settings/sample/load"><button class="act">Load sample data</button></form>
+{% endif %}
+{{ twin(twins['sample']) }}
+
+<h2>Import rules</h2>
+{% if rules_error %}
+<p class="error" id="rules-error">The rules file is invalid: {{ rules_error }} Imports are dry runs until it is fixed. The file is <span class="mono">config/import-rules.yaml</span> in the data directory.</p>
+{% endif %}
+{% for src, cfg in cfgs | dictsort %}
+<h3>Source {{ src }}</h3>
+<p class="caption">Separator for groups: <span class="mono">{{ cfg.group_separator }}</span>. Placeholders: <span class="mono">{{ cfg.placeholders | join(', ') or 'none' }}</span>. Skipped file patterns: <span class="mono">{{ cfg.skip_files | join(', ') or 'none' }}</span>.</p>
+{% if cfg.aliases %}
+<div class="scroll"><table><thead><tr><th>Raw name</th><th>Goes to</th><th></th></tr></thead><tbody>
+{% for raw, slug in cfg.aliases | dictsort %}<tr class="plate"><td class="mono">{{ raw }}</td><td class="mono">{{ slug }}</td>
+<td><form method="post" action="/settings/rules/remove"><input type="hidden" name="kind" value="alias"><input type="hidden" name="value" value="{{ raw }}"><input type="hidden" name="source" value="{{ src }}"><button class="act">Remove</button></form></td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}<p class="empty">No aliases.</p>{% endif %}
+{% if cfg.ignore %}
+<div class="scroll"><table><thead><tr><th>Ignored name</th><th></th></tr></thead><tbody>
+{% for raw in cfg.ignore %}<tr class="plate"><td class="mono">{{ raw }}</td>
+<td><form method="post" action="/settings/rules/remove"><input type="hidden" name="kind" value="ignore"><input type="hidden" name="value" value="{{ raw }}"><input type="hidden" name="source" value="{{ src }}"><button class="act">Remove</button></form></td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}<p class="empty">No ignored names.</p>{% endif %}
+{% endfor %}
+<h3>Removed projects</h3>
+{% if tombstones %}
+<p class="caption">An import does not bring these back. Removing the entry allows it.</p>
+<div class="scroll"><table><thead><tr><th>Project</th><th>Reason</th><th>When</th><th></th></tr></thead><tbody>
+{% for t in tombstones %}<tr class="plate"><td class="mono">{{ t.slug }}{% if t.merged_into %} into {{ t.merged_into }}{% endif %}</td><td>{{ t.reason }}</td><td class="mono">{{ t.at }}</td>
+<td><form method="post" action="/settings/rules/remove"><input type="hidden" name="kind" value="tombstone"><input type="hidden" name="value" value="{{ t.slug }}"><button class="act">Remove</button></form></td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}<p class="empty">No project has been removed on purpose.</p>{% endif %}
+{{ twin(twins['rules']) }}
+
+<h2>Index</h2>
+<p>The index is a cache of the files. Rebuilding it reads every record again and lists any file it cannot read.</p>
+<form method="post" action="/settings/reindex"><button class="act">Rebuild index</button></form>
+{% if reindex %}
+<p class="caption">Last rebuild {{ reindex.at }}: {{ reindex.records }} records indexed, {{ reindex.unreadable | length }} unreadable.</p>
+{% if reindex.unreadable %}<pre id="unreadable">{% for u in reindex.unreadable %}{{ u.path }}: {{ u.message }}
+{% endfor %}</pre>{% endif %}
+{% endif %}
+{{ twin(twins['index']) }}
+
+<h2>Storage</h2>
+<dl class="fields">
+  <dt>Data directory</dt><dd class="mono">{{ storage.data_dir }}</dd>
+  <dt>Sentinel file</dt><dd>{{ 'present' if storage.sentinel else 'missing' }}</dd>
+  <dt>Separate filesystem</dt><dd>{{ 'yes' if storage.separate_filesystem else ('no' if storage.separate_filesystem == false else 'unknown') }}</dd>
+</dl>
+{{ twin(twins['storage']) }}
+
+<h2>About</h2>
+<dl class="fields">
+  <dt>Version</dt><dd class="mono">{{ about_version }}</dd>
+  <dt>Interchange format</dt><dd class="mono">{{ fmt }}</dd>
+  <dt>Modules</dt><dd>{% for m in modules %}{{ m.title }} {{ m.version }}{{ ', ' if not loop.last }}{% endfor %}</dd>
+</dl>
+{% for e in module_errors %}<p class="error">{{ e }}</p>{% endfor %}
+{% endblock %}

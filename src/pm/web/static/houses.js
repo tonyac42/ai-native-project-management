@@ -23,27 +23,23 @@
     document.querySelectorAll(".houses button").forEach(function (b) {
       b.setAttribute("aria-selected", b.dataset.house === house ? "true" : "false");
     });
-    var rk = document.querySelector(".rocker");
-    if (rk) {
+    document.querySelectorAll(".rocker").forEach(function (rk) {
       rk.hidden = g.length < 2;
       rk.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.ground === ground ? "true" : "false"); });
-    }
+    });
   }
   var house = get("pm.house") || "console";
   if (!HOUSES.some(function (h) { return h[0] === house; })) house = "console";
   var ground = get("pm.ground") || grounds(house)[0];
   apply(house, ground);
+  // One delegated listener serves every house strip and ground rocker on the page (the header and Settings).
+  document.addEventListener("click", function (e) {
+    var h = e.target.closest(".houses button[data-house]");
+    if (h) { apply(h.dataset.house, root.getAttribute("data-ground")); return; }
+    var g = e.target.closest(".rocker button[data-ground]");
+    if (g) apply(root.getAttribute("data-house"), g.dataset.ground);
+  });
   document.addEventListener("DOMContentLoaded", function () {
-    var strip = document.querySelector(".houses");
-    if (strip) strip.addEventListener("click", function (e) {
-      var b = e.target.closest("button[data-house]");
-      if (b) apply(b.dataset.house, root.getAttribute("data-ground"));
-    });
-    var rk = document.querySelector(".rocker");
-    if (rk) rk.addEventListener("click", function (e) {
-      var b = e.target.closest("button[data-ground]");
-      if (b) apply(root.getAttribute("data-house"), b.dataset.ground);
-    });
     apply(root.getAttribute("data-house"), root.getAttribute("data-ground"));
   });
 })();

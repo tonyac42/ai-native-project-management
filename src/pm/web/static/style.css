@@ -279,3 +279,21 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   table, .badge, pre { border-color: oklch(0.4 0.01 60); background: transparent; }
   a { color: inherit; }
 }
+
+/* Item page, inbox, approvals, import review (v0.2). Tokens only. */
+dl.fields { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 1.2rem; margin: 0.6rem 0 1rem; max-width: 60rem; }
+dl.fields dt { font-family: var(--f-caps); text-transform: uppercase; letter-spacing: var(--track); font-size: 0.74rem; color: var(--ink-soft); }
+dl.fields dd { margin: 0; overflow-wrap: anywhere; }
+.md { max-width: 80ch; }
+.md pre { white-space: pre-wrap; }
+.md code { font-family: var(--f-mono); font-size: 0.88em; }
+.md ul { padding-left: 1.4rem; }
+.md .box { font-family: var(--f-mono); color: var(--ink-soft); }
+.qa { padding: 0.8rem 1rem; margin: 0.8rem 0; border: var(--rule-w) solid var(--rule); background: var(--panel); border-radius: var(--radius); max-width: 60rem; }
+.question { margin: 0 0 0.4rem; font-size: 1.05rem; }
+.logline { color: var(--ink-soft); font-size: 0.9rem; margin: 0.2rem 0; overflow-wrap: anywhere; }
+.quiet-line { color: var(--ink-soft); font-size: 0.92rem; margin: 0.3rem 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0.8rem 0; }
+.row { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin: 0.5rem 0; }
+.plain { list-style: none; padding: 0; margin: 0.4rem 0; }
+.act[disabled] { opacity: 0.5; cursor: not-allowed; }

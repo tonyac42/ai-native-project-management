@@ -52,8 +52,10 @@ def test_api_import_dry_run_then_agent_apply_refused(client):
 
 def test_ui_pages_and_human_actions(client):
     bundle = (SAMPLE).read_text()
-    r = client.post("/interchange", data={"bundle": bundle, "action": "apply"})
+    r = client.post("/import/check", data={"bundle": bundle}, follow_redirects=True)
     assert r.status_code == 200 and "create 5" in r.text
+    plan_url = str(r.url.path)
+    assert client.post(plan_url + "/apply", follow_redirects=True).status_code == 200
     for path in ("/", "/project/sample-learning", "/interchange", "/reference", "/export/sample-learning.jsonl"):
         assert client.get(path).status_code == 200, path
     page = client.get("/project/sample-learning").text

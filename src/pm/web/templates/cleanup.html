@@ -6,7 +6,7 @@
 <p class="caption">Decide about many projects at once. Nothing happens until you confirm on the next page, and the tickets in the source system are never changed.</p></div>
 {% if not rows and not flag %}
 <p class="empty">No projects yet. A project is a unit of work with its own phases and items. Create one, or import work you already started.</p>
-<div class="actions"><a class="act primary" href="/projects/new">New project</a><a class="act" href="/interchange">Import</a></div>
+<div class="actions"><a class="act primary" href="/projects/new">New project</a><a class="act" href="/import">Import</a></div>
 {% else %}
 {% if not has_imported %}<p class="empty">Nothing came from an import, so there is nothing to clean up. Projects made here are listed below if you want to hide, archive, merge or trash them.</p>{% endif %}
 <nav class="filters" aria-label="Flag filter">

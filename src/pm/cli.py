@@ -67,12 +67,14 @@ def c_doctor(a):
     except PMError as e:
         problems.append(e.message)
     problems += [f"module {m['path']}: {m['error']}" for m in st.registry.errors]
+    problems += [f"unreadable record {u['path']}: {u['message']}" for u in st.unreadable()]
     return {"ok": not problems, "problems": problems, "storage": chk}, "ok" if not problems else "; ".join(problems)
 
 
 def c_reindex(a):
-    n = _store().reindex()
-    return {"records": n}, f"Indexed {n} records."
+    r = _store().reindex_report()
+    text = f"Indexed {r['records']} records." + "".join(f"\nunreadable: {u['path']}: {u['message']}" for u in r["unreadable"])
+    return r, text
 
 
 def c_module_list(a):
@@ -233,9 +235,24 @@ def c_gate_request(a):
 
 def c_gate_decide(approve):
     def run(a):
-        g = _store().gate_decide(a.id, approve, _actor(a))
+        g = _store().gate_decide(a.id, approve, _actor(a), getattr(a, 'reason', None))
         return g, f"Gate {g['id']} {g['status']}."
     return run
+
+
+def c_question_add(a):
+    q = _store().question_new(a.text, _actor(a), a.project, a.body or "", a.about)
+    return q, f"Question {q['id']} added."
+
+
+def c_question_list(a):
+    rows = _store().questions("open" if a.open else None)
+    return rows, "\n".join(f"{r['id']} {r['status']:9} {r['title']}" for r in rows) or "No questions."
+
+
+def c_question_answer(a):
+    q = _store().question_answer(a.id, a.answer, _actor(a))
+    return q, f"Question {q['id']} answered."
 
 
 def _import_text(pl: dict, applied: bool) -> str:
@@ -501,8 +518,12 @@ def build_parser() -> argparse.ArgumentParser:
     add("gate list", c_gate_list, "list gates", A("--project"), A("--pending", action="store_true"))
     add("gate request", c_gate_request, "request a human review", A("--project", required=True), A("--title", required=True),
         A("--stage"), A("--evidence", action="append"))
-    add("gate approve", c_gate_decide(True), "approve a gate (human only)", A("id"))
-    add("gate reject", c_gate_decide(False), "reject a gate (human only)", A("id"))
+    add("gate approve", c_gate_decide(True), "approve a gate (human only)", A("id"), A("--reason"))
+    add("gate reject", c_gate_decide(False), "reject a gate (human only)", A("id"), A("--reason"))
+    group("question", "questions that wait for a person")
+    add("question add", c_question_add, "ask a question; it appears in the Inbox", A("text"), A("--project"), A("--body"), A("--about"))
+    add("question list", c_question_list, "list questions", A("--open", action="store_true"))
+    add("question answer", c_question_answer, "answer a question (human only)", A("id"), A("answer"))
     add("import", c_import, "dry-run or apply a bundle or ticket folder; --stage saves the plan for web review",
         A("path", nargs="?"), A("--stdin", action="store_true"),
         A("--profile", choices=["native", "brain"], default="native"), A("--project-map", help="deprecated: use pm rules import-map"),

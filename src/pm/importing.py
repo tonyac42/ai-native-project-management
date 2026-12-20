@@ -317,6 +317,21 @@ def apply_plan(st, plan_id: str, actor: Actor, choices: dict | None = None) -> d
     return {"plan_id": plan_id, "applied": res, "counts": pl["counts"], "rules_saved": saved}
 
 
+def list_plans(st) -> list[dict]:
+    """Pending, unexpired staged plans, newest first, for the Import page (so a plan staged by the CLI can be opened)."""
+    out = []
+    d = plans_dir(st)
+    for f in sorted(d.glob("plan-*.json"), reverse=True) if d.exists() else []:
+        try:
+            doc = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if doc.get("state") == "pending" and doc.get("expires", "") >= now():
+            out.append({"id": doc["id"], "created": doc["created"], "expires": doc["expires"], "by": doc.get("by"),
+                        "counts": doc.get("counts") or {}, "source": doc.get("source") or {}})
+    return out
+
+
 def discard(st, plan_id: str, actor: Actor) -> None:
     """Throw a pending plan away (it changed nothing, so any actor may)."""
     with st.lock():

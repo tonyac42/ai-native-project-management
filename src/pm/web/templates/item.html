@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% from "_macros.html" import twin with context %}
+{% block title %}{{ rec.title }}{% endblock %}
+{% block content %}
+{% set back = '/item/' ~ rec.ref %}
+<div style="margin-top:1.6rem">
+  <h1>{{ rec.title }}</h1>
+  <p class="row">
+    <span class="mono caption">{{ rec.ref }}</span>
+    <span class="badge">{{ status_label[rec.status] }}</span>
+    <span class="badge quiet">{{ rec.priority }}</span>
+    {% if rec.ready %}<span class="badge alt">Ready</span>{% else %}<span class="badge quiet">Not ready</span>{% endif %}
+    {% if brain_ready %}<span class="badge alt">ready in the brain</span>{% endif %}
+    {% if rec.blocked %}<span class="badge quiet">Blocked</span>{% endif %}
+    {% if rec['human-required'] %}<span class="badge alt">Human required</span>{% endif %}
+    {% if rec.kind != 'task' %}<span class="badge quiet">{{ rec.kind }}</span>{% endif %}
+    {% if mirrored %}<span class="badge quiet">{{ rec.source | capitalize }}</span>{% elif rec.source == 'sample' %}<span class="badge quiet">Sample</span>{% endif %}
+  </p>
+</div>
+
+<h2>Fields</h2>
+{% if mirrored %}<p class="quiet-line">{{ sentence }}</p>{% endif %}
+<dl class="fields">
+  <dt>Project</dt>
+  <dd>{% if proj %}<a href="/project/{{ rec.project }}">{{ proj.title }}</a> <span class="mono caption">{{ rec.project }}</span>{% else %}<span class="mono">{{ rec.project }}</span>{% endif %}
+    {% if movable %}
+    <form class="inline" method="post" action="/item/move">
+      <input type="hidden" name="ref" value="{{ rec.ref }}">
+      <label class="caption" for="move-to">Move to</label>
+      <select id="move-to" name="project">{% for m in movable %}<option value="{{ m.id }}">{{ m.title }}</option>{% endfor %}</select>
+      <button class="act">Move</button>
+    </form>{% endif %}
+    {% if mirrored %}<span class="caption">Moving it here pins it: an import will not move it back.</span>{% endif %}
+  </dd>
+  <dt>Status</dt>
+  <dd>{% if mirrored %}{{ status_label[rec.status] }}{% else %}
+    <form class="inline" method="post" action="/item/set">
+      <input type="hidden" name="ref" value="{{ rec.ref }}"><input type="hidden" name="field" value="status"><input type="hidden" name="next" value="{{ back }}">
+      <select name="value" aria-label="Status" onchange="this.form.submit()">{% for s in statuses %}<option value="{{ s }}" {{ 'selected' if s == rec.status }}>{{ status_label[s] }}</option>{% endfor %}</select>
+      <noscript><button class="act">Move</button></noscript>
+    </form>{% endif %}</dd>
+  <dt>Priority</dt>
+  <dd>{% if mirrored %}{{ rec.priority }}{% else %}
+    <form class="inline" method="post" action="/item/set">
+      <input type="hidden" name="ref" value="{{ rec.ref }}"><input type="hidden" name="field" value="priority"><input type="hidden" name="next" value="{{ back }}">
+      <select name="value" aria-label="Priority" onchange="this.form.submit()">{% for pr in ['P1','P2','P3'] %}<option {{ 'selected' if pr == rec.priority }}>{{ pr }}</option>{% endfor %}</select>
+      <noscript><button class="act">Set</button></noscript>
+    </form>{% endif %}</dd>
+  <dt>Estimate</dt><dd>{% if rec.estimate %}{{ '%g' | format(rec.estimate.value) }} {{ rec.estimate.unit }}{% else %}<span class="caption">none</span>{% endif %}</dd>
+  <dt>Depends on</dt>
+  <dd>{% for d in depends %}{% if d.title %}<a href="/item/{{ d.ref }}">{{ d.id }}</a> <span class="caption">{{ d.title }}</span>{% else %}<span class="mono">{{ d.id }}</span>{% endif %}{{ ', ' if not loop.last }}{% else %}<span class="caption">none</span>{% endfor %}</dd>
+  <dt>Blocks</dt>
+  <dd>{% for b in blocks %}<a href="/item/{{ b.ref }}">{{ b.id }}</a> <span class="caption">{{ b.title }}</span>{{ ', ' if not loop.last }}{% else %}<span class="caption">none</span>{% endfor %}</dd>
+  <dt>Due</dt><dd>{{ rec.due or '' }}{% if not rec.due %}<span class="caption">none</span>{% endif %}</dd>
+  <dt>Assignee</dt><dd>{{ rec.assignee or '' }}{% if not rec.assignee %}<span class="caption">none</span>{% endif %}</dd>
+  <dt>Task type</dt><dd>{{ rec.task_type or '' }}{% if not rec.task_type %}<span class="caption">none</span>{% endif %}</dd>
+  <dt>Space</dt><dd>{{ rec.space or '' }}{% if not rec.space %}<span class="caption">none</span>{% endif %}</dd>
+  <dt>Tags</dt><dd>{% for t in rec.tags or [] %}<span class="badge quiet">{{ t }}</span> {% else %}<span class="caption">none</span>{% endfor %}</dd>
+</dl>
+
+<h2>Flags</h2>
+<div class="actions">
+  <form class="inline" method="post" action="/item/ready">
+    <input type="hidden" name="ref" value="{{ rec.ref }}"><input type="hidden" name="value" value="{{ 'false' if rec.ready else 'true' }}"><input type="hidden" name="next" value="{{ back }}">
+    <button class="act {{ 'primary' if rec.ready else '' }}">{{ 'Ready: yes. Clear it' if rec.ready else 'Ready: no. Mark ready' }}</button>
+  </form>
+  {% for field, label, on in [('blocked', 'Blocked', rec.blocked), ('human-required', 'Human required', rec['human-required'])] %}
+  <form class="inline" method="post" action="/item/set">
+    <input type="hidden" name="ref" value="{{ rec.ref }}"><input type="hidden" name="field" value="{{ field }}"><input type="hidden" name="value" value="{{ 'false' if on else 'true' }}"><input type="hidden" name="next" value="{{ back }}">
+    <button class="act {{ 'primary' if on else '' }}" {% if mirrored %}disabled title="Set at the source"{% endif %}>{{ label }}: {{ 'yes' if on else 'no' }}</button>
+  </form>
+  {% endfor %}
+</div>
+<p class="caption">Ready is a human decision made in this app. {% if brain_ready %}The brain marks this ticket ready, which is information only and does not set it here.{% endif %}</p>
+{{ twin(twins['ready'] ~ '   ·   ' ~ twins['flag']) }}
+
+<h2>Body</h2>
+{% if body_html %}
+{% if progress[1] %}<p class="caption">Acceptance criteria: {{ progress[0] }} of {{ progress[1] }} done.</p>{% endif %}
+<div class="md">{{ body_html }}</div>
+{% else %}<p class="empty">This item has no description.</p>{% endif %}
+
+<h2>Log</h2>
+{% if notes %}
+<h3>Notes made here</h3>
+{% for n in notes %}<p class="logline">{{ n }}</p>{% endfor %}
+{% elif not body_html %}<p class="empty">Nothing has been logged yet.</p>{% endif %}
+{% if mirrored %}<p class="caption">The ticket's own Log section is part of the body above and changes at the source. Notes written here are kept in this app.</p>{% endif %}
+<form method="post" action="/item/log" class="row">
+  <input type="hidden" name="ref" value="{{ rec.ref }}"><input type="hidden" name="next" value="{{ back }}">
+  <input type="text" name="text" size="60" maxlength="500" required placeholder="A short log line" aria-label="Add a log line">
+  <button class="act">Add a log line</button>
+</form>
+{{ twin(twins['log']) }}
+
+<h2>History</h2>
+{% if history %}
+<div class="scroll"><table>
+  <thead><tr><th>When</th><th>Actor</th><th>Class</th><th>Via</th><th>Action</th></tr></thead>
+  <tbody>{% for e in history %}<tr class="plate"><td class="mono">{{ e.ts }}</td><td>{{ e.actor }}</td><td>{{ e['class'] }}</td><td>{{ e.via }}</td><td class="mono">{{ e.action }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<p class="empty">Imported without history.</p>{% endif %}
+{% endblock %}

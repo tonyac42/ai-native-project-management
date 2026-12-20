@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import __version__, api, ui, ui_projects
+from . import __version__, api, ui, ui_import, ui_items, ui_projects, ui_settings
 from .errors import PMError
 from .hardening import Hardening
 
@@ -15,7 +15,10 @@ app = FastAPI(title="PM app", version=__version__, docs_url="/api/docs", openapi
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "web" / "static")), name="static")
 app.include_router(api.router)
 app.include_router(ui_projects.router)  # before ui.router so /project/unsorted wins over /project/{slug}
-app.include_router(ui.router)
+app.include_router(ui_import.router)
+app.include_router(ui_settings.router)
+app.include_router(ui.router)  # before ui_items so POST /item/set is found before the item page's path pattern
+app.include_router(ui_items.router)
 
 
 def error_response(request: Request, exc: PMError):

@@ -34,3 +34,17 @@
   {% for f in filters %}<a href="{{ base }}?show={{ f }}" {% if f == current %}aria-current="true"{% endif %}>{{ {'active':'Active','all':'All','paused':'Paused','finished':'Finished','archived':'Archived','hidden':'Hidden','waiting':'Waiting'}[f] }}</a>{% endfor %}
 </nav>
 {% endmacro %}
+
+{% macro house_controls() %}
+<div class="controls">
+  <ul class="houses" role="tablist" aria-label="House">
+    {% for key, label in [("console","Console"),("cartotheca","Cartotheca"),("apothecary","Apothecary"),("scriptorium","Scriptorium"),("regatta","Regatta"),("belvedere","Belvedere"),("fitzgerald","Fitzgerald")] %}
+    <li><button type="button" role="tab" data-house="{{ key }}" aria-selected="{{ 'true' if key == 'console' else 'false' }}">{{ label }}</button></li>
+    {% endfor %}
+  </ul>
+  <div class="rocker" role="group" aria-label="Ground">
+    <button type="button" data-ground="dark" aria-pressed="true">Dark</button>
+    <button type="button" data-ground="light" aria-pressed="false">Light</button>
+  </div>
+</div>
+{% endmacro %}

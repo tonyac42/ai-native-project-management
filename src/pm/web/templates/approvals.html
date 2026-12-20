@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_macros.html" import twin with context %}
+{% block title %}Approvals{% endblock %}
+{% block content %}
+<div style="margin-top:1.6rem"><h1>Approvals</h1>
+<p class="caption">Every gate that is waiting for a decision. Each one shows its evidence and exactly what approving it would do. Approving and rejecting are human decisions.</p></div>
+{% if gates %}
+{% for g in gates %}
+<section class="plate qa">
+  <h3>{{ g.id }} <span class="caption">in <a href="/project/{{ g.project }}">{{ g.project }}</a>{% if g.quiet %}, a hidden or archived project{% endif %}</span></h3>
+  <p class="question">{{ g.title }}</p>
+  <p><strong>If you approve:</strong> {{ g.action }}</p>
+  {% if g.body %}<details><summary class="caption">Criteria</summary><div class="body">{{ g.body }}</div></details>{% endif %}
+  <h3>Evidence</h3>
+  {% if g.evidence_items %}
+  <ul class="plain">{% for e in g.evidence_items %}<li>{% if e.title %}<a href="/item/{{ e.ref }}">{{ e.title }}</a> <span class="mono caption">{{ e.ref }}</span>{% if e.last %}<br><span class="logline">{{ e.last }}</span>{% endif %}{% else %}<span class="mono">{{ e.ref }}</span> <span class="caption">not found</span>{% endif %}</li>{% endfor %}</ul>
+  {% else %}<p class="empty">No items are linked as evidence.</p>{% endif %}
+  <form method="post" action="/gate/{{ g.id }}/approve" class="row">
+    <input type="hidden" name="next" value="/approvals">
+    <input type="text" name="reason" size="50" maxlength="500" placeholder="Reason (optional)" aria-label="Reason for {{ g.id }}">
+    <button class="act primary">Approve</button>
+    <button class="act" formaction="/gate/{{ g.id }}/reject">Reject</button>
+  </form>
+</section>
+{% endfor %}
+{{ twin(twins['approve'] ~ '   ·   ' ~ twins['reject']) }}
+{% else %}
+<p class="empty">No gate is waiting for a decision.</p>
+<p class="caption">A gate is requested when a project's phase has a human review and someone advances it.</p>
+{{ twin('pm project stage <slug>') }}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "_macros.html" import twin with context %}
+{% block title %}Import history{% endblock %}
+{% block content %}
+<div style="margin-top:1.6rem"><h1>Import history</h1>
+<p class="caption">One row for each import that was applied. The event log holds the detail of every record.</p></div>
+{% if rows %}
+<div class="scroll"><table>
+  <thead><tr><th>When</th><th>By</th><th>Source</th><th class="num">Create</th><th class="num">Update</th><th class="num">Skip</th><th class="num">Kept local</th><th>Plan</th></tr></thead>
+  <tbody>{% for r in rows %}<tr class="plate">
+    <td class="mono">{{ r.at }}</td><td>{{ r.by }}</td>
+    <td>{% if r.source.folder %}<span class="mono">{{ r.source.folder }}</span>{% if r.source.branch %}, {{ r.source.branch }}{% endif %}{% if r.source.commit %} {{ r.source.commit }}{% endif %}{% else %}{{ r.source.namespace or r.bundle or '' }}{% endif %}</td>
+    <td class="num">{{ r.counts.create }}</td><td class="num">{{ r.counts["update"] }}</td><td class="num">{{ r.counts.skip }}</td><td class="num">{{ r.kept_local or '' }}</td>
+    <td>{% if r.plan_id %}<a class="mono" href="/import/plans/{{ r.plan_id }}">{{ r.plan_id }}</a>{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<p class="empty">No import has been applied yet.</p>{% endif %}
+{{ twin(twins['history']) }}
+<p><a href="/import">Back to Import</a></p>
+{% endblock %}

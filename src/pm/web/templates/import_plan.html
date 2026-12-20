@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% from "_macros.html" import twin with context %}
+{% block title %}Review import{% endblock %}
+{% block content %}
+<div style="margin-top:1.6rem"><h1>Review import</h1>
+<p class="caption mono">{{ doc.id }}</p></div>
+
+{% if doc.expired %}
+<p class="empty">This plan has expired. Run the check again.</p>
+<p><a href="/import">Back to Import</a></p>
+{% elif doc.state != 'pending' %}
+<p class="notice"><span>This plan is {{ doc.state }}{% if doc.applied_at %} ({{ doc.applied_at }} by {{ doc.applied_by }}){% endif %}. It cannot be applied again.</span></p>
+<p><a href="/import/history">Import history</a> · <a href="/import">Back to Import</a></p>
+{% else %}
+
+<h2>Source</h2>
+<p>
+  {% if pl.source and pl.source.kind == 'ticket-folder' %}Ticket folder <span class="mono">{{ pl.source.folder }}</span>{% if pl.source.branch %}, branch <span class="mono">{{ pl.source.branch }}</span>{% endif %}{% if pl.source.commit %}, commit <span class="mono">{{ pl.source.commit }}</span>{% endif %}.
+  {% elif pl.source %}Bundle <span class="mono">{{ pl.source.bundle }}</span>, source <span class="mono">{{ pl.source.namespace }}</span>.{% endif %}
+  Saved {{ doc.created }} by {{ doc.by }}. Mode {{ pl.mode }}. Expires {{ doc.expires }}.
+</p>
+
+<h2>Counts</h2>
+<p class="mono">create {{ pl.counts.create }} · update {{ pl.counts["update"] }} · skip {{ pl.counts.skip }} · invalid {{ pl.counts.invalid }} · skipped files {{ pl.skipped_files | length }}{% if pl.kept_local %} · kept {{ pl.kept_local }} local field{{ '' if pl.kept_local == 1 else 's' }}{% endif %}</p>
+{% for w in pl.warnings %}<p class="quiet-line">{{ w }}</p>{% endfor %}
+{% if pl.rules_error %}<p class="error">The import rules file is invalid, so this import is a dry run only. {{ pl.rules_error }}</p>{% endif %}
+{% for lp in pl.legacy_projects %}<p class="quiet-line">Project <span class="mono">{{ lp.slug }}</span> looks like a placeholder ({{ lp['items'] }} item{{ '' if lp['items'] == 1 else 's' }}). It is left as it is. To move it: <span class="mono">{{ lp.suggest }}</span></p>{% endfor %}
+
+<form method="post" action="/import/plans/{{ doc.id }}/choices" id="plan-form">
+<h2>Projects found</h2>
+{% if pl.projects_found %}
+<div class="scroll"><table>
+  <thead><tr><th>Raw project name</th><th class="num">Tickets</th><th>Status</th><th>Goes to</th><th>Choice</th></tr></thead>
+  <tbody>
+  {% for r in pl.projects_found %}
+  <tr class="plate">
+    <td class="mono">{{ r.raw or '(empty)' }}{% if r.collision %}<br><span class="caption">Same slug as {{ r.collision | join(', ') }}</span>{% endif %}</td>
+    <td class="num">{{ r.tickets }}</td>
+    <td><span class="badge {{ 'alt' if r.needs_choice else 'quiet' }}">{{ r.status }}</span><br><span class="caption">{{ r.reason }}</span></td>
+    <td class="mono">{{ r.final or 'not imported' }}</td>
+    <td>
+      {% if r.status in ('alias', 'ignored', 'tombstoned') and not r.choice %}
+        <span class="caption">Decided by a rule. Change it in Settings.</span>
+      {% else %}
+      <input type="hidden" name="key-{{ loop.index0 }}" value="{{ r.key }}">
+      {% set cur = choice_value(r.choice) %}
+      <select name="choice-{{ loop.index0 }}" aria-label="Choice for {{ r.raw or 'empty name' }}">
+        <option value="" {{ 'selected' if not cur }}>{% if r.needs_choice %}Choose...{% elif r.status == 'new' %}Create {{ r.slug }} (default){% elif r.status == 'placeholder' %}Unsorted (default){% else %}Use as shown{% endif %}</option>
+        <option value="unsorted" {{ 'selected' if cur == 'unsorted' }}>Put in Unsorted</option>
+        <option value="ignore" {{ 'selected' if cur == 'ignore' }}>Ignore</option>
+        {% for c in r.candidates %}<option value="{{ 'existing' if c.exists else 'create' }}:{{ c.slug }}" {{ 'selected' if cur == ('existing' if c.exists else 'create') ~ ':' ~ c.slug }}>{{ 'Use existing' if c.exists else 'Create' }} {{ c.slug }}{% if c.group %} in group {{ c.group }}{% endif %}</option>{% endfor %}
+        {% if r.status == 'new' and not r.choice %}{% else %}{% if r.status == 'new' %}<option value="create:{{ r.slug }}" {{ 'selected' if cur == 'create:' ~ r.slug }}>Create {{ r.slug }}</option>{% endif %}{% endif %}
+        {% for p in projects %}<option value="existing:{{ p.id }}" {{ 'selected' if cur == 'existing:' ~ p.id }}>Use existing {{ p.title }}</option>{% endfor %}
+      </select>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}<p class="empty">No project names were found. Items refer to projects that already exist.</p>{% endif %}
+
+<h2>Skipped files</h2>
+{% if pl.skipped_files %}
+<div class="scroll"><table><thead><tr><th>File</th><th>Reason</th></tr></thead>
+  <tbody>{% for x in pl.skipped_files %}<tr class="plate"><td class="mono">{{ x.file }}</td><td>{{ x.reason }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="empty">No file was skipped.</p>{% endif %}
+
+<h2>Changes</h2>
+{% for kind, label in [('create', 'Create'), ('update', 'Update'), ('skip', 'Unchanged')] %}
+{% set rows = ops[kind] %}
+{% if rows %}
+<details {{ 'open' if rows | length <= 50 and kind != 'skip' }}><summary>{{ label }} ({{ rows | length }}){% if rows | length > 50 %}, collapsed because there are many{% endif %}</summary>
+  <div class="scroll"><table>
+    <thead><tr><th>Ref</th><th>Type</th>{% if kind != 'create' %}<th>Changed</th><th>Kept local</th>{% endif %}</tr></thead>
+    <tbody>{% for o in rows %}<tr class="plate"><td class="mono">{{ o.ref }}</td><td>{{ o.type }}</td>
+      {% if kind != 'create' %}<td class="mono caption">{{ (o.changed or []) | join(', ') }}</td><td class="caption">{% if o.kept %}kept {{ o.kept | length }} local field{{ '' if o.kept | length == 1 else 's' }}: <span class="mono">{{ o.kept | join(', ') }}</span>{% endif %}</td>{% endif %}</tr>{% endfor %}</tbody>
+  </table></div>
+</details>
+{% endif %}
+{% endfor %}
+{% if not (ops['create'] or ops['update'] or ops['skip']) %}<p class="empty">Nothing would change.</p>{% endif %}
+
+{% if pl.errors %}
+<h2>Errors</h2>
+<p class="error">These records are invalid, so this plan cannot be applied.</p>
+<pre>{% for e in pl.errors %}record {{ e.index }} {{ e.ref or '' }}: {{ e.errors | join('; ') }}
+{% endfor %}</pre>
+{% endif %}
+
+<h2>Decide</h2>
+<div class="actions">
+  <button class="act" type="submit">Save choices</button>
+  {% if can_apply %}
+  <button class="act primary" type="submit" formaction="/import/plans/{{ doc.id }}/apply" {% if blocked %}disabled title="Some project names need a choice first"{% endif %}>Apply {{ pl.counts.create }} create, {{ pl.counts["update"] }} update</button>
+  {% endif %}
+  <button class="act" type="submit" formaction="/import/plans/{{ doc.id }}/discard">Discard</button>
+</div>
+{% if blocked %}<p class="caption">Apply is off until each name marked Choose has a choice. Save your choices to see the counts again.</p>{% endif %}
+{% if not can_apply and not pl.errors %}<p class="caption">This plan cannot be applied while the rules file is invalid.</p>{% endif %}
+<p class="caption">Applying is a human action: the same step over the API is refused for agents. Your choices are saved as import rules when you apply.</p>
+</form>
+{{ twin(twins['apply']) }}
+{% endif %}
+{% endblock %}

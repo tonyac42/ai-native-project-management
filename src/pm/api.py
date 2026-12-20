@@ -56,6 +56,12 @@ def healthz():
         return JSONResponse(e.to_dict(), status_code=e.http_status)
 
 
+@router.post("/reindex")
+def reindex():
+    """Rebuild the index from the files and list the files that could not be read. The index is a cache, so any caller may."""
+    return ok(store().reindex_report())
+
+
 @router.get("/status")
 def status():
     return ok(store().status())
@@ -203,13 +209,29 @@ async def gate_request(request: Request):
 
 
 @router.post("/gates/{gate_id}/approve")
-def gate_approve(gate_id: str, request: Request):
-    return ok(store().gate_decide(gate_id, True, actor_of(request)))
+async def gate_approve(gate_id: str, request: Request):
+    return ok(store().gate_decide(gate_id, True, actor_of(request), (await json_body(request)).get("reason")))
 
 
 @router.post("/gates/{gate_id}/reject")
-def gate_reject(gate_id: str, request: Request):
-    return ok(store().gate_decide(gate_id, False, actor_of(request)))
+async def gate_reject(gate_id: str, request: Request):
+    return ok(store().gate_decide(gate_id, False, actor_of(request), (await json_body(request)).get("reason")))
+
+
+@router.get("/questions")
+def questions(status: str | None = None):
+    return ok(store().questions(status))
+
+
+@router.post("/questions")
+async def question_add(request: Request):
+    b = await json_body(request)
+    return ok(store().question_new(b.get("title", ""), actor_of(request), b.get("project"), b.get("body", ""), b.get("about")))
+
+
+@router.post("/questions/{qid}/answer")
+async def question_answer(qid: str, request: Request):
+    return ok(store().question_answer(qid, (await json_body(request)).get("answer", ""), actor_of(request)))
 
 
 def _plan_view(pl: dict) -> dict:
@@ -252,6 +274,23 @@ def import_plan(plan_id: str):
 def import_plan_apply(plan_id: str, request: Request):
     """Apply a staged plan. Agents are refused (403); the web review page is the usual way."""
     return ok(importing.apply_plan(store(), plan_id, actor_of(request)))
+
+
+@router.post("/import/plans/{plan_id}/choices")
+async def import_plan_choices(plan_id: str, request: Request):
+    """Save review choices with a staged plan: {"choices": {"<normalised raw string>": {"action": "unsorted"}}}. They become
+    rules only when a human applies the plan. Actions: existing (slug), create (slug, title, group), unsorted, ignore."""
+    b = await json_body(request)
+    ch = b.get("choices")
+    if not isinstance(ch, dict) or not all(isinstance(v, dict) and v.get("action") in ("existing", "create", "unsorted", "ignore") for v in ch.values()):
+        raise PMError("USAGE", "choices must map each raw string to an object with an action.")
+    return ok(importing.save_choices(store(), plan_id, ch)["choices"])
+
+
+@router.post("/import/plans/{plan_id}/discard")
+def import_plan_discard(plan_id: str, request: Request):
+    importing.discard(store(), plan_id, actor_of(request))
+    return ok({"plan_id": plan_id, "state": "discarded"})
 
 
 @router.get("/rules")

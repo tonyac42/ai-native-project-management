@@ -2,29 +2,10 @@
 {% block title %}Interchange{% endblock %}
 {% block content %}
 <div style="margin-top:1.6rem"><h1>Interchange</h1>
-<p class="caption">One record is one Markdown file with YAML front matter, or the same fields as a JSON object. Import is always a dry run first, and an import can never mark an item ready.</p></div>
+<p class="caption">One record is one Markdown file with YAML front matter, or the same fields as a JSON object. Importing is always checked first, and an import can never mark an item ready.</p></div>
 
 <h2>Import</h2>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
-<form method="post" action="/interchange">
-  <label for="bundle" class="caps">Paste a bundle: JSON lines, a JSON array, or a fenced pm-bundle block</label>
-  <textarea id="bundle" name="bundle" spellcheck="false" placeholder='{"pm_format":"1.0","type":"item","id":"x-1","source":"duet","project":"example-project","title":"A task","kind":"task","status":"backlog","ready":false,"created":"2026-01-01","updated":"2026-01-01"}'>{{ text }}</textarea>
-  <div class="row">
-    <button class="act" name="action" value="dry-run">Dry run</button>
-    <button class="act primary" name="action" value="apply">Apply import</button>
-    <span class="caption">Apply is a human action and is refused for agents on the CLI and the API.</span>
-  </div>
-</form>
-
-{% if result %}
-<h3>{{ 'Applied' if result.applied_mode else 'Dry run result' }}</h3>
-<p class="mono">create {{ result.counts.create }} · update {{ result.counts["update"] }} · skip {{ result.counts.skip }} · invalid {{ result.counts.invalid }}</p>
-{% if result.errors %}<pre>{% for e in result.errors %}record {{ e.index }} {{ e.ref or '' }}: {{ e.errors | join('; ') }}
-{% endfor %}</pre>{% endif %}
-{% if result.operations %}<div class="scroll"><table><thead><tr><th>Action</th><th>Ref</th><th>Changed</th></tr></thead><tbody>
-  {% for o in result.operations[:60] %}<tr class="plate"><td>{{ o.action }}</td><td class="mono">{{ o.ref }}</td><td class="mono caption">{{ (o.changed or []) | join(', ') }}</td></tr>{% endfor %}
-</tbody></table></div>{% endif %}
-{% endif %}
+<p>Importing has its own page, with a review step before anything changes. <a href="/import">Go to Import</a>.</p>
 
 <h2>Export</h2>
 <p class="caption">A bundle is a header line followed by one record per line. It can be re-imported on any machine that reads format 1.x.</p>

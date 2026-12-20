@@ -128,29 +128,55 @@ class Store:
              rec.get("updated"), json.dumps(rec, default=str)),
         )
 
-    def _index_file(self, c: sqlite3.Connection, p: Path) -> bool:
-        """Parse one record file into the index; False when it is not a readable record."""
+    @staticmethod
+    def _read_record(p: Path) -> tuple[dict | None, str | None]:
+        """Parse one record file: (record, None) or (None, reason it is not a readable record)."""
         try:
             rec = records.parse(p.read_text(encoding="utf-8"))
             if "type" not in rec or "id" not in rec:
-                return False
+                return None, "front matter has no type or no id"
             rec["id"] = str(rec["id"])
             rec["ref"] = records.ref_of(rec)
-            self._upsert(c, rec, p)
-            return True
-        except Exception:
-            return False
+            return rec, None
+        except Exception as exc:
+            return None, (str(exc).splitlines() or [type(exc).__name__])[0][:200]
 
-    def reindex(self) -> int:
+    def _index_file(self, c: sqlite3.Connection, p: Path) -> str | None:
+        """Parse one record file into the index. Returns None on success, else the reason it is not a readable record
+        (so a caller can report it instead of dropping it silently, draft review BUG-6)."""
+        rec, why = self._read_record(p)
+        if rec is not None:
+            self._upsert(c, rec, p)
+        return why
+
+    def unreadable(self) -> list[dict]:
+        """Record files that cannot be read, without touching the index: [{path, message}] (used by `pm doctor`)."""
+        out = []
+        for p in sorted(self.ws.rglob("*.md")) if self.ws.exists() else []:
+            _, why = self._read_record(p)
+            if why:
+                out.append({"path": str(p.relative_to(self.ws)), "message": why})
+        return out
+
+    def reindex_report(self) -> dict:
+        """Rebuild the index from the files and say which files could not be read: {records, unreadable: [{path, message}]}."""
         self.ws.mkdir(parents=True, exist_ok=True)
         c = self._conn()
-        n = 0
+        n, bad = 0, []
         with c:
             c.execute("DELETE FROM records")
             for p in sorted(self.ws.rglob("*.md")):
-                n += self._index_file(c, p)
+                msg = self._index_file(c, p)
+                if msg is None:
+                    n += 1
+                else:
+                    bad.append({"path": str(p.relative_to(self.ws)), "message": msg})
         c.close()
-        return n
+        return {"records": n, "unreadable": bad}
+
+    def reindex(self) -> int:
+        """Rebuild the index and return how many records were indexed (see reindex_report for the unreadable ones)."""
+        return self.reindex_report()["records"]
 
     def index_tree(self, folder: Path) -> int:
         """Add every record file under a folder to the index (used when a folder returns from the trash)."""
@@ -158,7 +184,7 @@ class Store:
         n = 0
         with c:
             for p in sorted(folder.rglob("*.md")):
-                n += self._index_file(c, p)
+                n += self._index_file(c, p) is None
         c.close()
         return n
 
@@ -285,13 +311,14 @@ class Store:
             fh.write(json.dumps(line, default=str) + "\n")
         return eid
 
-    def events(self, limit: int = 50, actor: str | None = None) -> list[dict]:
+    def events(self, limit: int = 50, actor: str | None = None, ref: str | None = None) -> list[dict]:
+        """Newest events first, optionally only those of one actor or about one record ref."""
         out: list[dict] = []
         d = self.root / "events"
         for f in sorted(d.glob("*.jsonl"), reverse=True) if d.exists() else []:
             for ln in reversed(f.read_text(encoding="utf-8").splitlines()):
                 e = json.loads(ln)
-                if actor is None or e["actor"] == actor:
+                if (actor is None or e["actor"] == actor) and (ref is None or e.get("ref") == ref):
                     out.append(e)
                 if len(out) >= limit:
                     return out
@@ -434,6 +461,41 @@ class Store:
                 rec["body"] = _append_log(rec.get("body") or "", text, actor)
             return self.save(rec, actor, "item.log")
 
+    # ---------- questions (the Inbox) ----------
+    def questions(self, status: str | None = None) -> list[dict]:
+        """Question records, newest first; filter by status open or answered."""
+        rows = [q for q in self.query("question") if status is None or q.get("status") == status]
+        return sorted(rows, key=lambda q: q.get("created") or "", reverse=True)
+
+    def question_new(self, title: str, actor: Actor, project: str | None = None, body: str = "", about: str | None = None) -> dict:
+        """Ask a question that waits in the Inbox. Any actor may ask; only a human answers."""
+        title = (title or "").strip()
+        if not title:
+            raise PMError("VALIDATION", "A question needs some text.")
+        if project:
+            self.project(project)
+        rec = {"type": "question", "id": self.next_id("question", "Q-"), "source": "pm", "title": title[:300], "status": "open",
+               "asked_by": actor.name, "answer": None, "body": body or ""}
+        if project:
+            rec["project"] = project
+        if about:
+            rec["links"] = [{"rel": "about", "ref": about}]
+        return self.save(rec, actor, "question.create")
+
+    def question_answer(self, qid: str, answer: str, actor: Actor) -> dict:
+        """Record the answer to a question (human only). A second answer is refused so a decision is not silently replaced."""
+        actor.require_human("Answering a question", "Answer it in the Inbox page, or: pm question answer <id> \"...\" --as-human --yes")
+        if not (answer or "").strip():
+            raise PMError("VALIDATION", "An answer needs some text.")
+        with self.lock():
+            q = self.get(f"pm:question/{qid}")
+            if not q:
+                raise PMError("NOT_FOUND", f"No question {qid}.", "List questions with: pm question list")
+            if q.get("status") == "answered":
+                raise PMError("CONFLICT", f"Question {qid} is already answered.")
+            q.update(status="answered", answer=answer.strip(), answered_by=actor.name, answered=now())
+            return self.save(q, actor, "question.answer")
+
     def gates(self, project: str | None = None, status: str | None = None) -> list[dict]:
         return self.query("gate", project=project, status=status)
 
@@ -444,7 +506,7 @@ class Store:
                "evidence": evidence or [], "body": body}
         return self.save(rec, actor, "gate.request")
 
-    def gate_decide(self, gate_id: str, approve: bool, actor: Actor) -> dict:
+    def gate_decide(self, gate_id: str, approve: bool, actor: Actor, reason: str | None = None) -> dict:
         actor.require_human("Approving or rejecting a gate", "Use the Project page in the web UI, or: pm gate approve <id> --as-human")
         with self.lock():  # read, decide and write as one step so two deciders cannot both win
             g = self.get(f"pm:gate/{gate_id}")
@@ -453,6 +515,8 @@ class Store:
             if g["status"] != "pending":
                 raise PMError("CONFLICT", f"Gate {gate_id} is already {g['status']}.")
             g.update(status="approved" if approve else "rejected", decided_by=actor.name, decided=now())
+            if (reason or "").strip():  # an optional note; kept on the record, not in the event, so events stay identical
+                g["decision_reason"] = reason.strip()[:500]
             g["x-pm"] = {"attested": actor.via == "web", "via": actor.via}
             self.save(g, actor, "gate.approve" if approve else "gate.reject")
             if approve and g.get("stage"):
