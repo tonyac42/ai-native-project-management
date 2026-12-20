@@ -53,7 +53,7 @@
   </li>
   {% endfor %}
 </ol>
-<form method="post" action="/project/{{ p.id }}/stage"><button class="act">Advance phase</button>
+<form method="post" action="/project/{{ p.id }}/stage"><input type="hidden" name="next" value="{{ here }}"><button class="act">Advance phase</button>
   <span class="caption">If the current phase has a human gate, this requests the gate instead of moving on.</span></form>
 
 <h2>Human-review gates</h2>
@@ -68,8 +68,8 @@
     <td><span class="badge {{ 'alt' if g.status == 'approved' else ('quiet' if g.status == 'rejected' else '') }}">{{ g.status }}</span></td>
     <td>{{ g.decided_by or "" }}</td>
     <td>{% if g.status == 'pending' %}
-      <form class="inline" method="post" action="/gate/{{ g.id }}/approve"><button class="act primary">Approve</button></form>
-      <form class="inline" method="post" action="/gate/{{ g.id }}/reject"><button class="act">Reject</button></form>{% endif %}</td>
+      <form class="inline" method="post" action="/gate/{{ g.id }}/approve"><input type="hidden" name="next" value="{{ here }}"><button class="act primary">Approve</button></form>
+      <form class="inline" method="post" action="/gate/{{ g.id }}/reject"><input type="hidden" name="next" value="{{ here }}"><button class="act">Reject</button></form>{% endif %}</td>
   </tr>
   {% endfor %}
   </tbody>
@@ -102,14 +102,14 @@
     <td class="num">{% if i.estimate %}{{ '%g' | format(i.estimate.value) }} {{ i.estimate.unit }}{% endif %}</td>
     <td class="mono caption">{% for d in i.depends_on or [] %}{{ d.split('/')[-1] }}{{ ', ' if not loop.last }}{% endfor %}</td>
     <td>
-      <form class="inline" method="post" action="/item/set">
+      <form class="inline" method="post" action="/item/set"><input type="hidden" name="next" value="{{ here }}">
         <input type="hidden" name="ref" value="{{ i.ref }}"><input type="hidden" name="field" value="ready">
         <input type="hidden" name="value" value="{{ 'false' if i.ready else 'true' }}">
         <button class="act {{ 'primary' if i.ready else '' }}" {% if locked %}disabled title="This ticket belongs to the brain"{% endif %}>{{ 'Ready' if i.ready else 'Not ready' }}</button>
       </form>
     </td>
     <td>
-      <form class="inline" method="post" action="/item/set">
+      <form class="inline" method="post" action="/item/set"><input type="hidden" name="next" value="{{ here }}">
         <input type="hidden" name="ref" value="{{ i.ref }}"><input type="hidden" name="field" value="status">
         <select name="value" aria-label="Move {{ i.ref }} to status" {% if locked %}disabled title="This ticket belongs to the brain"{% else %}onchange="this.form.submit()"{% endif %}>
           {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if s == i.status }}>{{ status_label[s] }}</option>{% endfor %}

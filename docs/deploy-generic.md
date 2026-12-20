@@ -8,3 +8,4 @@ whatever private gate your infrastructure provides (VPN, an authenticating rever
 3. `docker compose up -d --build`, then once: `docker compose run --rm --no-deps pm-app pm init --confirm-storage`.
 4. Check `GET /healthz`. The app refuses to start when the sentinel is missing or the data directory shares the container's filesystem, so an unmounted drive cannot be filled silently.
 5. Put the reverse-proxy and access-control configuration in your own infrastructure repository, not here.
+6. Behind a reverse proxy, read `docs/web-hardening.md`: the app checks the request origin itself, and the file gives the steps for the optional proxy-side options.

@@ -9,6 +9,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__, api, ui, ui_projects
 from .errors import PMError
+from .hardening import Hardening
 
 app = FastAPI(title="PM app", version=__version__, docs_url="/api/docs", openapi_url="/api/openapi.json")
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "web" / "static")), name="static")
@@ -17,13 +18,27 @@ app.include_router(ui_projects.router)  # before ui.router so /project/unsorted 
 app.include_router(ui.router)
 
 
-@app.exception_handler(PMError)
-async def pm_error(request: Request, exc: PMError):
+def error_response(request: Request, exc: PMError):
+    """The response for a PMError: the JSON envelope under /api/, the shared error page elsewhere."""
     if request.url.path.startswith("/api/"):
         return JSONResponse(exc.to_dict(), status_code=exc.http_status)
     html = ui.templates.get_template("error.html").render(
         request=request, error=exc, version=__version__, header=ui.build_header(api.store()), page="error")
     return HTMLResponse(html, status_code=exc.http_status)
+
+
+@app.exception_handler(PMError)
+async def pm_error(request: Request, exc: PMError):
+    return error_response(request, exc)
+
+
+async def refuse(scope, receive, exc: PMError):
+    """Used by the hardening middleware, which runs before routing: build the same error response from a raw ASGI scope."""
+    return error_response(Request(scope, receive), exc)
+
+
+# The middleware wraps routing, so the checks run before any route reads a body or changes state.
+app.add_middleware(Hardening, refuse=refuse)
 
 
 def _shell_error(request: Request, status_code: int, message: str, hint: str | None = None):

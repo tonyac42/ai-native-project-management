@@ -11,6 +11,7 @@ CODES = {
     "CONFLICT": (6, 409),
     "STORAGE_GUARD": (7, 503),
     "READ_ONLY": (8, 403),
+    "FORBIDDEN": (4, 403),  # a request refused by the web hardening checks (cross-site, or not through the trusted proxy)
     "ERROR": (1, 500),
 }
 

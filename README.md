@@ -8,6 +8,7 @@ serves software, learning, writing and anything else.
 - **Three front ends over one core library:** the `pm` CLI, a JSON HTTP API under `/api/v1`, and a server-rendered web UI.
 - **Human gates are real.** Agents can create work, but cannot set `ready`, mark `done`, approve a gate or apply an import. Those return exit code 4 or HTTP 403.
 - **Project lifecycle:** create, edit, hide, archive, trash, restore and merge projects from the web, the CLI or the API, with undo and an event for each. See `docs/lifecycle.md`.
+- **Web hardening:** state-changing web requests must come from the app's own pages (origin check), redirects are validated, and the proxy's user name is the actor when present. Optional proxy-identity mode. See `docs/web-hardening.md`.
 - **Interchange format 1.1:** one record per file or JSON object, imported as a dry run first. See `docs/interchange.md`.
 - **Seven-house style system** with a toggle on every screen: Console, Cartotheca, Apothecary, Scriptorium, Regatta, Belvedere, Fitzgerald.
 

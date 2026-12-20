@@ -26,8 +26,8 @@
     <td>{{ g.stage or "none" }}</td>
     <td class="num">{{ g.evidence_count or "" }}</td>
     <td>
-      <form class="inline" method="post" action="/gate/{{ g.id }}/approve"><button class="act primary">Approve</button></form>
-      <form class="inline" method="post" action="/gate/{{ g.id }}/reject"><button class="act">Reject</button></form>
+      <form class="inline" method="post" action="/gate/{{ g.id }}/approve"><input type="hidden" name="next" value="{{ here }}"><button class="act primary">Approve</button></form>
+      <form class="inline" method="post" action="/gate/{{ g.id }}/reject"><input type="hidden" name="next" value="{{ here }}"><button class="act">Reject</button></form>
     </td>
   </tr>
   {% endfor %}

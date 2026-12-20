@@ -12,13 +12,13 @@ from fastapi.templating import Jinja2Templates
 
 from . import __version__, importing, interchange, lifecycle
 from .api import store
-from .errors import Actor, PMError
+from .errors import PMError
+from .hardening import web_actor
 from .store import ITEM_STATUSES, is_counted, is_mirrored, read_only_message
 
 WEB = Path(__file__).parent / "web"
 templates = Jinja2Templates(directory=str(WEB / "templates"))
 router = APIRouter()
-HUMAN = Actor("human", "human", "web")
 STATUS_LABEL = {"backlog": "Backlog", "needs-input": "Needs input", "in-progress": "In progress", "review": "Review",
                 "done": "Done", "dropped": "Dropped"}
 
@@ -100,13 +100,16 @@ def build_header(st, autonomy: str | None = None) -> Header:
 def render(request: Request, name: str, status_code: int = 200, **ctx):
     st = store()
     p = ctx.get("p")
-    base = {"version": __version__, "header": build_header(st, p.get("autonomy") if isinstance(p, dict) else None),
+    base = {"version": __version__, "here": request.url.path,  # the page's own path, for forms to return to; the query string is never echoed
+            "header": build_header(st, p.get("autonomy") if isinstance(p, dict) else None),
             "statuses": ITEM_STATUSES, "status_label": STATUS_LABEL, "notice": notice_for(request)}
     return templates.TemplateResponse(request, name, {**base, **ctx}, status_code=status_code)
 
 
-def back(request: Request, fallback: str = "/"):
-    return RedirectResponse(request.headers.get("referer") or fallback, status_code=303)
+def back(next_path: str | None, fallback: str = "/"):
+    """Redirect after a form post to the `next` path the page put in the form, validated as a local path, else the fallback.
+    The Referer header is never used: a cross-site post could otherwise steer the redirect (draft review BUG-9)."""
+    return RedirectResponse(safe_path(next_path, safe_path(fallback, "/")), status_code=303)
 
 
 @router.get("/healthz")
@@ -148,13 +151,13 @@ def dashboard(request: Request):
 
 
 @router.post("/project/{slug}/stage")
-def stage_next(request: Request, slug: str):
-    store().stage_next(slug, HUMAN)
-    return back(request, f"/project/{slug}")
+def stage_next(slug: str, next: str = Form("")):
+    store().stage_next(slug, web_actor())
+    return back(next, f"/project/{slug}")
 
 
 @router.post("/item/set")
-def item_set(request: Request, ref: str = Form(...), field: str = Form(...), value: str = Form(...)):
+def item_set(ref: str = Form(...), field: str = Form(...), value: str = Form(...), next: str = Form("")):
     if field not in ("ready", "status", "blocked", "human-required", "priority"):
         raise PMError("USAGE", f"The web form cannot set {field}.")
     v = {"true": True, "false": False}.get(value, value)
@@ -162,16 +165,16 @@ def item_set(request: Request, ref: str = Form(...), field: str = Form(...), val
     if is_mirrored(item) and field in ("status", "ready"):
         # Mirrored tickets are owned by their source while the mirror is read-only (lifecycle section 5, draft review BUG-3).
         raise PMError("READ_ONLY", *read_only_message(item))
-    store().item_set(ref, {field: v}, HUMAN)
-    return back(request)
+    store().item_set(ref, {field: v}, web_actor())
+    return back(next, f"/project/{item['project']}")
 
 
 @router.post("/gate/{gate_id}/{decision}")
-def gate_decide(request: Request, gate_id: str, decision: str):
+def gate_decide(gate_id: str, decision: str, next: str = Form("")):
     if decision not in ("approve", "reject"):
         raise PMError("USAGE", "A gate can be approved or rejected.")
-    store().gate_decide(gate_id, decision == "approve", HUMAN)
-    return back(request)
+    g = store().gate_decide(gate_id, decision == "approve", web_actor())
+    return back(next, f"/project/{g['project']}")
 
 
 @router.get("/interchange")
@@ -188,7 +191,7 @@ def interchange_run(request: Request, bundle: str = Form(""), action: str = Form
     try:
         header, recs = interchange.read_bundle(text=bundle)
         pl = importing.build_bundle_plan(st, header, recs)
-        applied = interchange.apply(st, pl, HUMAN, header.get("id", "pasted")) if action == "apply" else None
+        applied = interchange.apply(st, pl, web_actor(), header.get("id", "pasted")) if action == "apply" else None
         result = {"counts": pl["counts"], "operations": pl["operations"], "errors": pl["errors"], "applied": applied,
                   "applied_mode": action == "apply"}
     except PMError as e:

@@ -9,7 +9,8 @@ from fastapi import APIRouter, Request
 from . import lifecycle, records
 from .errors import PMError
 from .store import ITEM_STATUSES, is_mirrored
-from .ui import HUMAN, redirect, render, safe_path, store
+from .hardening import web_actor
+from .ui import redirect, render, safe_path, store
 
 router = APIRouter()
 
@@ -137,7 +138,7 @@ async def project_new_submit(request: Request):
         slug = (f.get("slug") or "").strip() or records.slugify(title, 40)
         body = lifecycle.starting_body(f.get("description", ""), f.get("outline") == "on")
         autonomy = values["autonomy"] if values["autonomy"] in lifecycle.AUTONOMY else "propose"
-        p = st.project_new(slug, title, HUMAN, values["module"] or None, values["project_type"] or None, autonomy, body,
+        p = st.project_new(slug, title, web_actor(), values["module"] or None, values["project_type"] or None, autonomy, body,
                            method=values["method"] or None, group=values["group"] or None)
     except PMError as e:
         trash_link = isinstance(e.details, dict) and bool(e.details.get("trash"))
@@ -193,7 +194,7 @@ async def unsorted_move(request: Request):
     if not target or not refs:
         raise PMError("VALIDATION", "Choose at least one ticket and a project to move it to.")
     for r in refs:
-        lifecycle.move_item(st, r, target, HUMAN, remember=remember)
+        lifecycle.move_item(st, r, target, web_actor(), remember=remember)
     return redirect("/project/unsorted", "item-moved" if len(refs) == 1 else "items-moved")
 
 
@@ -214,14 +215,14 @@ async def add_item(request: Request, slug: str):
             fields["estimate"] = {"unit": f.get("estimate_unit") or "tokens", "value": float(f["estimate_value"])}
         except ValueError:
             raise PMError("VALIDATION", "An estimate is a number.")
-    store().item_new(slug, title, HUMAN, **fields)
+    store().item_new(slug, title, web_actor(), **fields)
     return redirect(f"/project/{slug}", "item-added", slug)
 
 
 @router.post("/project/{slug}/log")
 async def add_note(request: Request, slug: str):
     f = await form_dict(request)
-    store().project_log(slug, f.get("text", ""), HUMAN)
+    store().project_log(slug, f.get("text", ""), web_actor())
     return redirect(f"/project/{slug}", "note-added", slug)
 
 
@@ -229,14 +230,14 @@ async def add_note(request: Request, slug: str):
 @router.post("/project/{slug}/hide")
 async def project_hide(request: Request, slug: str):
     f = await form_dict(request)
-    lifecycle.hide(store(), slug, HUMAN)
+    lifecycle.hide(store(), slug, web_actor())
     return redirect(safe_path(f.get("next"), f"/project/{slug}"), "project-hidden", slug)
 
 
 @router.post("/project/{slug}/unhide")
 async def project_unhide(request: Request, slug: str):
     f = await form_dict(request)
-    lifecycle.unhide(store(), slug, HUMAN)
+    lifecycle.unhide(store(), slug, web_actor())
     return redirect(safe_path(f.get("next"), f"/project/{slug}"), "project-unhidden", slug)
 
 
@@ -253,14 +254,14 @@ async def project_archive(request: Request, slug: str):
     f = await form_dict(request)
     if lifecycle.archive_preview(st, slug)["pending_gates"] and f.get("confirm") != "1":
         return redirect(f"/project/{slug}/archive")
-    lifecycle.archive(st, slug, HUMAN)
+    lifecycle.archive(st, slug, web_actor())
     return redirect(safe_path(f.get("next"), f"/project/{slug}"), "project-archived", slug)
 
 
 @router.post("/project/{slug}/restore")
 async def project_restore(request: Request, slug: str):
     f = await form_dict(request)
-    lifecycle.restore(store(), slug, HUMAN)
+    lifecycle.restore(store(), slug, web_actor())
     return redirect(safe_path(f.get("next"), f"/project/{slug}"), "project-restored", slug)
 
 
@@ -277,7 +278,7 @@ async def project_trash(request: Request, slug: str):
     st = store()
     f = await form_dict(request)
     try:
-        lifecycle.trash_project(st, slug, HUMAN, f.get("confirm"))
+        lifecycle.trash_project(st, slug, web_actor(), f.get("confirm"))
     except PMError as e:
         if e.code != "VALIDATION":
             raise
@@ -308,7 +309,7 @@ async def merge_apply(request: Request, slug: str):
     into = f.get("into", "")
     if not into:
         return _merge_page(request, slug, "", 422, "Choose the project to merge into.")
-    res = lifecycle.merge(store(), slug, into, HUMAN)
+    res = lifecycle.merge(store(), slug, into, web_actor())
     return redirect(f"/project/{into}", "project-merged", res["merge_id"])
 
 
@@ -358,12 +359,12 @@ async def edit_submit(request: Request, slug: str):
     values = {**_edit_values(p), **{k: f[k] for k in EDIT_FIELDS if k in f}}
     try:
         changes = _edit_changes(st, p, f)
-        plan = st.project_set(slug, changes, HUMAN, dry_run=True)
+        plan = st.project_set(slug, changes, web_actor(), dry_run=True)
         if ("module" in changes or "project_type" in changes) and f.get("confirm") != "1":
             return render(request, "project_edit_preview.html", page="project", p=p, plan=plan, values=values, twins=TWINS,
                           changes=changes, current=st.registry.get_type(p.get("module"), p.get("project_type")))
         if plan["changed"]:
-            st.project_set(slug, changes, HUMAN)
+            st.project_set(slug, changes, web_actor())
     except PMError as e:
         return render(request, "project_edit.html", status_code=e.http_status, page="project", p=p,
                       **form_context(st, values, field_errors(e)))
@@ -444,7 +445,7 @@ async def cleanup_apply(request: Request):
         if bad:
             return render(request, "confirm_bulk.html", status_code=422, page="projects", twins=TWINS,
                           **_confirm_context(st, action, slugs, into, bad))
-    result = lifecycle.bulk(st, action, slugs, HUMAN, into=into, confirms=confirms)
+    result = lifecycle.bulk(st, action, slugs, web_actor(), into=into, confirms=confirms)
     return render(request, "bulk_result.html", page="projects", result=result, label=BULK_LABEL.get(action, action), into=into, twins=TWINS)
 
 
@@ -460,12 +461,12 @@ def trash_page(request: Request):
 
 @router.post("/trash/{entry}/restore")
 def trash_restore(entry: str):
-    p = lifecycle.trash_restore(store(), entry, HUMAN)
+    p = lifecycle.trash_restore(store(), entry, web_actor())
     return redirect(f"/project/{p['id']}", "project-untrashed", p["id"])
 
 
 @router.post("/trash/merges/{merge_id}/undo")
 def merge_undo(merge_id: str):
-    res = lifecycle.merge_undo(store(), merge_id, HUMAN)
+    res = lifecycle.merge_undo(store(), merge_id, web_actor())
     return redirect(f"/project/{res['project']}", "merge-undone", res["project"])
 
