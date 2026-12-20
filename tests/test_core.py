@@ -120,7 +120,7 @@ def test_import_keeps_local_ready_and_rejects_unknown_project(store, tickets):
 
 
 def test_bundle_text_formats_and_export_roundtrip(store, tmp_path):
-    fixture = "fixtures/sample-learning.pm-bundle.jsonl"
+    fixture = "src/pm/samples/sample-skill.pm-bundle.jsonl"
     import pathlib
     path = pathlib.Path(__file__).parents[1] / fixture
     header, recs = interchange.read_bundle(path=str(path))

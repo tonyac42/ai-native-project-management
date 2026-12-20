@@ -4,7 +4,7 @@ Humans act through the web UI. Bodies use the same field names as the interchang
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
-from . import __version__, interchange, lifecycle
+from . import __version__, importing, interchange, lifecycle, rules, sample
 from .errors import Actor, PMError
 from .store import Store
 
@@ -212,14 +212,88 @@ def gate_reject(gate_id: str, request: Request):
     return ok(store().gate_decide(gate_id, False, actor_of(request)))
 
 
+def _plan_view(pl: dict) -> dict:
+    keys = ("counts", "operations", "errors", "source", "projects_found", "skipped_files", "warnings", "blocking", "tombstoned",
+            "kept_local", "legacy_projects", "rules_error", "dry_run_only")
+    return {k: pl.get(k) for k in keys}
+
+
 @router.post("/import")
-async def import_(request: Request, dry_run: bool = True, apply: bool = False):
+async def import_(request: Request, dry_run: bool = True, apply: bool = False, stage: bool = False, allow_new_projects: bool = False):
+    """Check a bundle (the default), stage the plan for review (?stage=true), or apply it (?apply=true, human only)."""
     header, recs = interchange.read_bundle(text=(await request.body()).decode("utf-8"))
-    pl = interchange.plan(store(), recs, header)
-    applied = None
+    pl = importing.build_bundle_plan(store(), header, recs, interactive=stage, allow_new=allow_new_projects)
+    out = _plan_view(pl)
+    out["applied"] = None
+    if stage:
+        if pl["errors"] or pl.get("dry_run_only"):
+            raise PMError("VALIDATION", "Nothing staged: the check found problems.", details=pl["errors"][:20] or pl.get("rules_error"))
+        doc = importing.stage(store(), pl, actor_of(request))
+        out.update(plan_id=doc["id"], review_url=f"/import/plans/{doc['id']}", expires=doc["expires"])
     if apply:
-        applied = interchange.apply(store(), pl, actor_of(request), header.get("id", "adhoc"))  # refused for agents
-    return ok({"counts": pl["counts"], "operations": pl["operations"], "errors": pl["errors"], "applied": applied})
+        out["applied"] = interchange.apply(store(), pl, actor_of(request), header.get("id", "adhoc"))  # refused for agents
+    return ok(out)
+
+
+@router.get("/import/history")
+def import_history():
+    return ok(importing.history(store()))
+
+
+@router.get("/import/plans/{plan_id}")
+def import_plan(plan_id: str):
+    doc = importing.load_plan(store(), plan_id)
+    pl = importing.replan(store(), doc) if doc["state"] == "pending" and not doc["expired"] else {}
+    return ok({"id": doc["id"], "state": doc["state"], "expired": doc["expired"], "expires": doc["expires"], "choices": doc["choices"],
+               "plan": _plan_view(pl) if pl else None})
+
+
+@router.post("/import/plans/{plan_id}/apply")
+def import_plan_apply(plan_id: str, request: Request):
+    """Apply a staged plan. Agents are refused (403); the web review page is the usual way."""
+    return ok(importing.apply_plan(store(), plan_id, actor_of(request)))
+
+
+@router.get("/rules")
+def rules_show(source: str = "brain"):
+    doc, err = rules.load_safe(store())
+    return ok({"rules_error": err, "source": source, **{k: v for k, v in rules.source_config(doc, source).items() if k != "projects"},
+               "projects": doc["projects"], "tombstones": doc["tombstones"]})
+
+
+@router.get("/rules/explain")
+def rules_explain(raw: str, source: str = "brain"):
+    return ok(rules.explain(store(), raw, source))
+
+
+@router.post("/rules")
+async def rules_update(request: Request):
+    """Change one rule: {"op": "alias", "raw", "slug"} | {"op": "ignore", "raw"} | {"op": "remove", "kind", "value"}. Human only."""
+    b = await json_body(request)
+    st, actor, src = store(), actor_of(request), str(b.get("source") or "brain")
+    op = b.get("op")
+    if op == "alias":
+        return ok(rules.set_alias(st, actor, str(b.get("raw", "")), str(b.get("slug", "")), src))
+    if op == "ignore":
+        return ok(rules.set_ignore(st, actor, str(b.get("raw", "")), src))
+    if op == "remove":
+        return ok(rules.remove_rule(st, actor, str(b.get("kind", "")), str(b.get("value", "")), src))
+    raise PMError("USAGE", "op must be alias, ignore or remove.")
+
+
+@router.get("/sample")
+def sample_status():
+    return ok(sample.status(store()))
+
+
+@router.post("/sample/load")
+def sample_load(request: Request):
+    return ok(sample.load(store(), actor_of(request)))
+
+
+@router.post("/sample/remove")
+def sample_remove(request: Request):
+    return ok(sample.remove(store(), actor_of(request)))
 
 
 @router.get("/export")

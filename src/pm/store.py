@@ -24,6 +24,8 @@ SETTABLE = {
     "title", "status", "priority", "assignee", "ready", "human-required", "blocked", "stage", "tags", "due",
     "estimate", "kind", "task_type", "effectivity", "space", "depends_on", "body", "project",
 }
+# Fields of a mirrored item that the source owns while the mirror is read-only (lifecycle section 5). The rest are local.
+SOURCE_OWNED_ITEM = {"title", "status", "priority", "assignee", "depends_on", "estimate", "human-required", "blocked", "body"}
 SENTINEL = ".pm-sentinel"
 _COLS = {"type", "project", "source", "status", "ready", "rid"}
 PROJECT_FIELDS = {"title", "status", "autonomy", "method", "stage", "body", "module", "project_type", "group", "hidden"}
@@ -40,6 +42,14 @@ def is_counted(p: dict) -> bool:
 def is_mirrored(rec: dict) -> bool:
     """An item mirrored from a foreign system (not made in this app and not synthetic sample data)."""
     return rec.get("source", "pm") not in ("pm", "sample")
+
+
+def read_only_message(rec: dict) -> tuple[str, str]:
+    """The sentence a refused edit of a source-owned field shows (message, hint). The brain gets the wording of the spec."""
+    src = rec.get("source", "pm")
+    if src == "brain":
+        return "This ticket belongs to the brain.", "Change it with bin/tickets; the next sync brings the change here."
+    return f"This record belongs to {src}.", f"Change it in {src}; the next sync brings the change here."
 
 
 def local_field(rec: dict, name: str) -> dict:
@@ -374,12 +384,20 @@ class Store:
             raise PMError("VALIDATION", f"Status must be one of {', '.join(ITEM_STATUSES)}.")
         with self.lock():
             rec = self.find_item(key)
+            if is_mirrored(rec):
+                owned = sorted(k for k in changes if k in SOURCE_OWNED_ITEM and rec.get(k) != changes[k])
+                if owned:  # the adapter is a read-only mirror: its fields change at the source, not here
+                    raise PMError("READ_ONLY", *read_only_message(rec), details={"fields": owned})
             moving = "project" in changes and changes["project"] != rec.get("project")
             if "project" in changes and not moving:
                 changes = {k: v for k, v in changes.items() if k != "project"}
             if moving:
                 self._move_item(rec, changes["project"], actor)
             rec.update({k: v for k, v in changes.items() if k != "project"})
+            if is_mirrored(rec):  # a local edit of a mirrored item is remembered so an import keeps it
+                for k in changes:
+                    if k not in ("project", "ready"):
+                        local_field(rec, k)
             if changes.get("ready") is True:
                 rec["x-pm"] = {**rec.get("x-pm", {}), "ready_by": actor.name, "ready_via": actor.via,
                                "attested": actor.via == "web"}
@@ -402,9 +420,18 @@ class Store:
             local_field(rec, "project")
 
     def item_log(self, key: str, text: str, actor: Actor) -> dict:
+        if not text.strip():
+            raise PMError("VALIDATION", "A log line needs some text.")
         with self.lock():
             rec = self.find_item(key)
-            rec["body"] = _append_log(rec.get("body") or "", text, actor)
+            if is_mirrored(rec):
+                # The body belongs to the source and the next import would replace it, so a line written here is kept
+                # in x-pm.log, which an import never touches. The item page shows both.
+                xpm = dict(rec.get("x-pm") or {})
+                xpm["log"] = [*(xpm.get("log") or []), f"{now()[:10]} {actor.name}: {text.strip()}"]
+                rec["x-pm"] = xpm
+            else:
+                rec["body"] = _append_log(rec.get("body") or "", text, actor)
             return self.save(rec, actor, "item.log")
 
     def gates(self, project: str | None = None, status: str | None = None) -> list[dict]:

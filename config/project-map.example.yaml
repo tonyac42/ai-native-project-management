@@ -1,4 +1,5 @@
-# Copy to config/project-map.yaml (gitignored) and edit. Used by: pm import --profile brain --project-map ...
+# Draft-style project map. Deprecated: convert it once with `pm rules import-map <file> --as-human --yes`;
+# the rules then live in the data directory. `pm import --project-map` still reads it as an in-memory overlay.
 aliases:                         # raw project string in a ticket -> slug
   "new repo (my-app)": my-app
 projects:                        # slug -> display title and optional module

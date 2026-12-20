@@ -26,7 +26,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-pm = ["schemas/*.json", "web/templates/*.html", "web/static/*"]
+pm = ["schemas/*.json", "samples/*.jsonl", "web/templates/*.html", "web/static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

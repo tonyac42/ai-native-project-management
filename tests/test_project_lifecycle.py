@@ -273,7 +273,7 @@ def test_merge_undo_refuses_when_a_moved_record_changed_unless_forced(mirrored):
     st = mirrored
     st.project_new("other", "Other", HUMAN)
     mid = lifecycle.merge(st, "kitchen-timer", "other", HUMAN)["merge_id"]
-    st.item_set("brain:item/0042", {"priority": "P1"}, HUMAN)  # edited after the merge
+    st.item_set("brain:item/0042", {"due": "2027-01-01"}, HUMAN)  # edited after the merge (a local-owned field)
     with pytest.raises(PMError) as e:
         lifecycle.merge_undo(st, mid, HUMAN)
     assert e.value.code == "CONFLICT" and e.value.details["changed"] == ["brain:item/0042"]

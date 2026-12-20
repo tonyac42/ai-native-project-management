@@ -344,7 +344,7 @@ def trash_preview(st: Store, slug: str) -> dict:
 
 
 def _move_to_trash(st: Store, p: dict, actor: Actor, reason: str, merged_into: str | None = None,
-                   merge_id: str | None = None) -> dict:
+                   merge_id: str | None = None, tombstone: bool = True) -> dict:
     """Move a project folder to trash/projects/<slug>--<time>, drop it from the index, write its tombstone and an
     event. os.rename is atomic within one filesystem, so the folder is either fully moved or not at all."""
     slug = p["id"]
@@ -367,7 +367,8 @@ def _move_to_trash(st: Store, p: dict, actor: Actor, reason: str, merged_into: s
         meta.update(merged_into=merged_into, merge_id=merge_id)
     (dest / ".trash.yaml").write_text(yaml.safe_dump(meta, sort_keys=False), encoding="utf-8")
     st.drop_tree(src)
-    rules.add_tombstone(st, slug, "merged" if reason == "merge" else "trashed", merged_into=merged_into)
+    if tombstone:  # removing sample data writes no tombstone, so it can be loaded again
+        rules.add_tombstone(st, slug, "merged" if reason == "merge" else "trashed", merged_into=merged_into)
     return {**meta, "id": tid, "path": str(dest)}
 
 

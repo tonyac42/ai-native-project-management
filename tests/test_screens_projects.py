@@ -443,11 +443,12 @@ def test_s4a_mirrored_items_have_disabled_controls_a_badge_and_forged_posts_get_
     html = client.get("/project/kitchen-timer").text
     assert 'class="badge quiet">Brain<' in html and "Items from the brain are changed with bin/tickets." in html
     assert html.count("disabled title=\"This ticket belongs to the brain\"") >= 4
-    for field, value in (("ready", "true"), ("status", "review")):
+    for field, value in (("ready", "true"), ("status", "review"), ("priority", "P1")):  # priority is source-owned (lifecycle 5)
         r = post(client, "/item/set", ref="brain:item/0042", field=field, value=value)
         assert r.status_code == 403 and "This ticket belongs to the brain." in r.text, field
     assert mirrored.get("brain:item/0042")["status"] == "backlog" and mirrored.get("brain:item/0042")["ready"] is False
-    assert post(client, "/item/set", ref="brain:item/0042", field="priority", value="P1").status_code == 303  # local choices stay possible
+    assert mirrored.get("brain:item/0042")["priority"] == "P2"
+    assert mirrored.item_set("brain:item/0042", {"due": "2027-01-01"}, HUMAN)["due"] == "2027-01-01"  # a local field stays editable
     mirrored.project_new("mine", "Mine", HUMAN)
     own = mirrored.item_new("mine", "own", HUMAN)["ref"]
     assert post(client, "/item/set", ref=own, field="ready", value="true").status_code == 303
@@ -596,7 +597,7 @@ def test_s8_merge_undo_with_changed_record_is_refused_with_the_shared_error_page
     st = mirrored
     st.project_new("other", "Other", HUMAN)
     mid = lifecycle.merge(st, "kitchen-timer", "other", HUMAN)["merge_id"]
-    st.item_set("brain:item/0042", {"priority": "P1"}, HUMAN)
+    st.item_set("brain:item/0042", {"due": "2027-01-01"}, HUMAN)  # a local-owned field: a source-owned one is refused
     r = post(client, f"/trash/merges/{mid}/undo")
     assert r.status_code == 409 and "changed since the merge" in r.text and 'class="rocker"' in r.text
 

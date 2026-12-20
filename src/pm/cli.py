@@ -6,7 +6,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import __version__, interchange, lifecycle
+from . import __version__, importing, interchange, lifecycle, rules, sample
 from .adapters import ticket_folder
 from .errors import Actor, PMError
 from .store import ITEM_STATUSES, Store
@@ -238,25 +238,148 @@ def c_gate_decide(approve):
     return run
 
 
+def _import_text(pl: dict, applied: bool) -> str:
+    """The dry-run or apply summary a person reads: header, counts, kept local fields, project decisions, skipped files."""
+    src = pl.get("source") or {}
+    lines = []
+    if src.get("kind") == "ticket-folder":
+        where = f"Folder {src.get('folder')}"
+        if src.get("branch") or src.get("commit"):
+            where += f", branch {src.get('branch') or 'unknown'}, commit {src.get('commit') or 'unknown'}"
+        lines.append(where)
+    c = pl["counts"]
+    lines.append(f"{'Applied' if applied else 'Dry run'}: create {c['create']}, update {c['update']}, skip {c['skip']}, invalid {c['invalid']}")
+    if pl.get("kept_local"):
+        lines.append(f"kept {pl['kept_local']} local field{'s' if pl['kept_local'] != 1 else ''}")
+    if pl.get("projects_found"):
+        lines.append("Projects found:")
+        for r in pl["projects_found"]:
+            lines.append(f"  {r['status']:11} {r['raw'] or '(empty)'!r:40} {r['tickets']} ticket(s)" + (f" -> {r['final']}" if r.get("final") else "") + f"  {r['reason']}")
+    for t in pl.get("tombstoned") or []:
+        lines.append(f"Tombstoned: {t['slug']} ({t['tickets']} ticket(s)): {t['reason']}")
+    if pl.get("skipped_files"):
+        lines.append(f"Skipped {len(pl['skipped_files'])} file(s):")
+        lines += [f"  {x['file']}: {x['reason']}" for x in pl["skipped_files"]]
+    lines += [f"warning: {w}" for w in pl.get("warnings") or []]
+    lines += [f"needs a decision: {b}" for b in pl.get("blocking") or []]
+    for lp in pl.get("legacy_projects") or []:
+        lines.append(f"note: project {lp['slug']} looks like a placeholder ({lp['items']} item(s)); it is left as it is. To move it: {lp['suggest']}")
+    return "\n".join(lines)
+
+
+def _plan_out(pl: dict, summary: bool) -> dict:
+    keys = ("source", "projects_found", "skipped_files", "warnings", "blocking", "tombstoned", "kept_local", "legacy_projects",
+            "rules_error", "dry_run_only", "lazy_projects")
+    out = {"counts": pl["counts"], "errors": pl["errors"], "operations": pl["operations"] if not summary else [], "applied": None}
+    out.update({k: pl.get(k) for k in keys})
+    return out
+
+
 def c_import(a):
     st = _store()
     actor = _actor(a)
+    if a.plans:
+        rows = importing.history(st)
+        return rows, "\n".join(f"{r['at']} {r['by']:12} {r['counts']}" for r in rows) or "No import has been applied yet."
+    if a.plan:  # the twin of the web review page: show or apply a staged plan
+        doc = importing.load_plan(st, a.plan)
+        if a.apply:
+            r = importing.apply_plan(st, a.plan, actor)
+            return {**r, "applied": r["applied"]}, f"Applied plan {a.plan}: {r['applied']}"
+        pl = importing.replan(st, doc)
+        out = _plan_out(pl, a.summary)
+        return {**out, "plan_id": doc["id"], "review_url": f"/import/plans/{doc['id']}", "state": doc["state"], "expired": doc["expired"]}, \
+            _import_text(pl, False) + f"\nReview: /import/plans/{doc['id']}"
+    pmap = ticket_folder.load_map(a.project_map) if a.project_map else None
+    pre_warn = ["--project-map is deprecated; run: pm rules import-map <file> once, then drop the option."] if a.project_map else []
     if a.profile == "brain":
-        header, recs = ticket_folder.read(a.path, ticket_folder.load_map(a.project_map))
-    elif a.stdin:
-        header, recs = interchange.read_bundle(text=sys.stdin.read())
+        pl = importing.build_ticket_plan(st, a.path, interactive=a.interactive or a.stage, allow_new=a.allow_new_projects, project_map=pmap)
     else:
-        header, recs = interchange.read_bundle(path=a.path)
-    pl = interchange.plan(st, recs, header)
-    out = {"counts": pl["counts"], "errors": pl["errors"], "operations": pl["operations"] if not a.summary else [], "applied": None}
+        if a.stdin:
+            header, recs = interchange.read_bundle(text=sys.stdin.read())
+        else:
+            header, recs = interchange.read_bundle(path=a.path)
+        pl = importing.build_bundle_plan(st, header, recs, interactive=a.interactive or a.stage, allow_new=a.allow_new_projects)
+    pl["warnings"] = pre_warn + (pl.get("warnings") or [])
+    out = _plan_out(pl, a.summary)
+    if a.stage:
+        if pl["errors"] or pl.get("dry_run_only"):
+            raise PMError("VALIDATION", "Nothing staged: the check found problems.", details={"errors": pl["errors"][:20], "rules_error": pl.get("rules_error")})
+        doc = importing.stage(st, pl, actor)
+        out.update(plan_id=doc["id"], review_url=f"/import/plans/{doc['id']}", expires=doc["expires"])
+        return out, _import_text(pl, False) + f"\nStaged {doc['id']} (expires {doc['expires']}). Review and apply at /import/plans/{doc['id']}"
     if a.apply:
         if pl["errors"] and actor.is_human:
             raise PMError("VALIDATION", "Nothing applied: some records are invalid.", details=pl["errors"][:20])
-        out["applied"] = interchange.apply(st, pl, actor, header.get("id", "adhoc"))
-    text = f"{'Applied' if a.apply else 'Dry run'}: {pl['counts']}"
+        out["applied"] = interchange.apply(st, pl, actor, (pl.get("header") or {}).get("id", "adhoc"))
+    text = _import_text(pl, bool(a.apply))
     if pl["errors"] and not a.apply:
         raise PMError("VALIDATION", f"{len(pl['errors'])} record(s) invalid.", details={"plan": out["counts"], "errors": pl["errors"][:20]})
     return out, text
+
+
+def c_rules_show(a):
+    st = _store()
+    doc, err = rules.load_safe(st)
+    src = a.source
+    eff = {"rules_format": doc["rules_format"], "rules_error": err, "path": "config/import-rules.yaml (in the data directory)",
+           "source": src, **{k: v for k, v in rules.source_config(doc, src).items() if k != "projects"},
+           "projects": doc["projects"], "tombstones": doc["tombstones"]}
+    lines = [f"Rules for source {src}" + (f"  (INVALID FILE: {err}; no rules are in effect)" if err else "")]
+    lines.append("placeholders: " + ", ".join(repr(p) for p in eff["placeholders"]))
+    lines.append(f"group separator: {eff['group_separator']!r}")
+    lines.append("skip files: " + ", ".join(eff["skip_files"]))
+    lines += [f"alias  {k!r} -> {v}" for k, v in eff["aliases"].items()] or ["no aliases"]
+    lines += [f"ignore {k!r}" for k in eff["ignore"]]
+    lines += [f"tombstone {t['slug']} ({t.get('reason')})" for t in eff["tombstones"]]
+    return eff, "\n".join(lines)
+
+
+def c_rules_explain(a):
+    r = rules.explain(_store(), a.raw, a.source)
+    text = [f"{r['raw']!r} normalises to {r['key']!r}: {r['status']}" + (f", slug {r['slug']}" if r["slug"] else ""), r["reason"]]
+    if r["unattended"]:
+        text.append("Unattended import: " + r["unattended"])
+    if r["interactive"]:
+        text.append("Interactive import: " + r["interactive"])
+    if r["tickets_in_store"]:
+        text.append(f"{len(r['tickets_in_store'])} stored ticket(s) carry this string.")
+    return r, "\n".join(text)
+
+
+def c_rules_alias(a):
+    r = rules.set_alias(_store(), _actor(a), a.raw, a.slug, a.source)
+    return r, f"Alias {r['key']!r} -> {a.slug}. {len(r['matching'])} stored ticket(s) carry this string; nothing was moved."
+
+
+def c_rules_ignore(a):
+    r = rules.set_ignore(_store(), _actor(a), a.raw, a.source)
+    return r, f"Ignoring {r['key']!r}. {len(r['matching'])} stored ticket(s) carry this string; they stay where they are."
+
+
+def c_rules_remove(a):
+    r = rules.remove_rule(_store(), _actor(a), a.kind, a.value, a.source)
+    return r, f"Removed the {a.kind} rule for {a.value!r}."
+
+
+def c_rules_import_map(a):
+    r = rules.import_map(_store(), _actor(a), a.file, a.source)
+    return r, f"Added {r['aliases_added']} alias(es) and {r['projects_added']} project default(s) to the rules."
+
+
+def c_sample_status(a):
+    r = sample.status(_store())
+    return r, ("Sample data is loaded: " + ", ".join(r["projects"])) if r["loaded"] else "Sample data is not loaded."
+
+
+def c_sample_load(a):
+    r = sample.load(_store(), _actor(a))
+    return r, f"Loaded the sample project ({r['counts']['create']} records)."
+
+
+def c_sample_remove(a):
+    r = sample.remove(_store(), _actor(a))
+    return r, "Moved to the trash: " + ", ".join(x["slug"] for x in r["removed"]) + "."
 
 
 def c_export(a):
@@ -380,9 +503,27 @@ def build_parser() -> argparse.ArgumentParser:
         A("--stage"), A("--evidence", action="append"))
     add("gate approve", c_gate_decide(True), "approve a gate (human only)", A("id"))
     add("gate reject", c_gate_decide(False), "reject a gate (human only)", A("id"))
-    add("import", c_import, "dry-run or apply a bundle or ticket folder", A("path", nargs="?"), A("--stdin", action="store_true"),
-        A("--profile", choices=["native", "brain"], default="native"), A("--project-map", help="YAML alias and module map"),
-        A("--apply", action="store_true"), A("--summary", action="store_true", help="omit per-record operations"))
+    add("import", c_import, "dry-run or apply a bundle or ticket folder; --stage saves the plan for web review",
+        A("path", nargs="?"), A("--stdin", action="store_true"),
+        A("--profile", choices=["native", "brain"], default="native"), A("--project-map", help="deprecated: use pm rules import-map"),
+        A("--apply", action="store_true"), A("--summary", action="store_true", help="omit per-record operations"),
+        A("--stage", action="store_true", help="save the dry-run plan under workspace/inbox/plans and print its review URL"),
+        A("--interactive", action="store_true", help="propose decisions for messy names instead of putting them in Unsorted"),
+        A("--allow-new-projects", action="store_true", help="unattended: create projects for plain names that do not exist yet"),
+        A("--plan", metavar="PLAN_ID", help="show or (with --apply) apply a staged plan"),
+        A("--plans", action="store_true", help="list applied imports"))
+    group("rules", "import rules (aliases, ignores, tombstones)")
+    src = A("--source", default="brain", help="the source the rule belongs to")
+    add("rules show", c_rules_show, "print the effective import rules", src)
+    add("rules explain", c_rules_explain, "say what an import would do with a raw project string, and why", A("raw"), src)
+    add("rules alias", c_rules_alias, "map a raw project string to a project slug (human only)", A("raw"), A("slug"), src)
+    add("rules ignore-project", c_rules_ignore, "do not import tickets that carry this raw project string (human only)", A("raw"), src)
+    add("rules remove", c_rules_remove, "remove an alias, ignore entry or tombstone (human only)", A("kind", choices=["alias", "ignore", "tombstone"]), A("value"), src)
+    add("rules import-map", c_rules_import_map, "convert a draft project map file into rules (human only)", A("file"), src)
+    group("sample", "sample data")
+    add("sample status", c_sample_status, "say whether the sample project is loaded")
+    add("sample load", c_sample_load, "load the sample project (human only)")
+    add("sample remove", c_sample_remove, "move the sample project to the trash (human only)")
     add("export", c_export, "export a project as a bundle", A("--project", required=True), A("--out"))
     group("schema", "JSON Schemas")
     add("schema list", c_schema_list, "list schemas")

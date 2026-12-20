@@ -14,7 +14,6 @@ COPY src ./src
 RUN pip install --no-cache-dir .
 
 COPY modules ./modules
-COPY fixtures ./fixtures
 
 USER pm
 EXPOSE 8080

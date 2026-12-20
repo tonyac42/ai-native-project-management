@@ -50,12 +50,16 @@ Set `PM_ACTOR` so changes are attributed. The web page "Interface reference" lis
 ## Populate from existing tickets
 
 ```
-scripts/populate-from-folder.sh /path/to/tickets config/project-map.yaml
+scripts/populate-from-folder.sh /path/to/tickets                        # dry run: prints what would change
+scripts/populate-from-folder.sh /path/to/tickets --stage                # save the plan for review in the web UI
+scripts/populate-from-folder.sh /path/to/tickets --apply [--allow-new-projects]
 ```
 
-The v0.1 importer overwrites local project fields and ignores the import rules written by trash and merge. Use it on a fresh store only until ticket 0049 lands.
-
-The folder is mounted read-only into a one-off container. Imported items are never ready; re-running changes nothing.
+Re-running is safe: a re-import changes only what the source owns, never a local edit, and honours the aliases, ignores and
+tombstones in the data directory (`pm rules show`). Names that are not plain project names go to Unsorted or to a review
+page, never straight into a new project. The folder is mounted read-only into a one-off container. Sample data is never loaded
+by an import; use `pm sample load --as-human --yes`. See `docs/import-rules.md`, including how to move projects that an older
+import made from placeholder names.
 
 ## Layout
 
@@ -64,12 +68,12 @@ src/pm/        core library, CLI, API, UI (no discipline words; a test enforces 
 src/pm/adapters/   foreign-system adapters (ticket folder)
 src/pm/schemas/    JSON Schemas for the interchange format
 modules/       software, learning, writing (manifests only)
-fixtures/      synthetic sample data
+src/pm/samples/    the bundled sample project
 scripts/       populate, host wrapper, private-string check
 tests/
 ```
 
 ## Status
 
-v0.2 is in progress: no login of its own (put it behind a private gate), no API tokens, no prompts, runs or backups yet. Project lifecycle is built; import field ownership and rules (ticket 0049) are not, so do not re-run an import over a store you have cleaned up.
+v0.2 is in progress: no login of its own (put it behind a private gate), no API tokens, no prompts, runs or backups yet. Project lifecycle and import field ownership and rules are built; the import review pages are next.
 The licence is not chosen yet.

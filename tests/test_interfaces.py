@@ -9,6 +9,7 @@ from pm import cli
 from pm.app import app
 
 ROOT = pathlib.Path(__file__).parents[1]
+SAMPLE = ROOT / "src" / "pm" / "samples" / "sample-skill.pm-bundle.jsonl"
 WEB = ROOT / "src" / "pm" / "web"
 
 
@@ -42,7 +43,7 @@ def test_api_items_and_gate_refusals(client):
 
 
 def test_api_import_dry_run_then_agent_apply_refused(client):
-    bundle = (ROOT / "fixtures" / "sample-learning.pm-bundle.jsonl").read_text()
+    bundle = (SAMPLE).read_text()
     r = client.post("/api/v1/import", content=bundle).json()["data"]
     assert r["counts"]["create"] == 5 and r["applied"] is None
     assert client.post("/api/v1/import?apply=true", content=bundle).status_code == 403
@@ -50,7 +51,7 @@ def test_api_import_dry_run_then_agent_apply_refused(client):
 
 
 def test_ui_pages_and_human_actions(client):
-    bundle = (ROOT / "fixtures" / "sample-learning.pm-bundle.jsonl").read_text()
+    bundle = (SAMPLE).read_text()
     r = client.post("/interchange", data={"bundle": bundle, "action": "apply"})
     assert r.status_code == 200 and "create 5" in r.text
     for path in ("/", "/project/sample-learning", "/interchange", "/reference", "/export/sample-learning.jsonl"):
@@ -103,9 +104,9 @@ def test_cli_json_envelope_and_exit_codes(store, capsys, monkeypatch):
     assert cli.main(["item", "set", "0001", "ready=true", "--as-human", "--yes", "--json"]) == 0
     capsys.readouterr()
     assert cli.main(["schema", "print", "item", "--json"]) == 0
-    assert cli.main(["import", str(ROOT / "fixtures" / "sample-learning.pm-bundle.jsonl"), "--json", "--summary"]) == 0
+    assert cli.main(["import", str(SAMPLE), "--json", "--summary"]) == 0
     assert json.loads(capsys.readouterr().out.splitlines()[-1])["data"]["counts"]["create"] == 5
-    assert cli.main(["import", str(ROOT / "fixtures" / "sample-learning.pm-bundle.jsonl"), "--apply", "--json"]) == 4
+    assert cli.main(["import", str(SAMPLE), "--apply", "--json"]) == 4
 
 
 # ---------- TICKET-0048: header display bug (BUG-1) ----------

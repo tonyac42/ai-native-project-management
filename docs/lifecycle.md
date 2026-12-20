@@ -54,19 +54,9 @@ Trash, merge, restore and purge are human-only. API callers are agents, so they 
 
 ## Import rules file
 
-`<data directory>/config/import-rules.yaml` holds aliases and tombstones, written by trash, merge, restore and undo:
+`<data directory>/config/import-rules.yaml` holds aliases, ignores and tombstones. Trash, merge, restore and undo write it, and
+so do `pm rules` and the Settings page. The importer reads it: see `docs/import-rules.md` for the format, the commands, the
+field-ownership rules and what an import does with each kind of project name.
 
-```yaml
-rules_format: 1
-sources:
-  brain:
-    aliases:            # normalised raw project string -> slug
-      "kitchen-timer": other
-projects: {}
-tombstones:             # slugs removed on purpose
-  - {slug: kitchen-timer, reason: merged, at: "2026-01-01T10:00:00Z", merged_into: other}
-```
-
-The file is replaced atomically. An unreadable file is never overwritten: the operation stops with a message and nothing moves.
-The importer that reads these rules, honours tombstones and keeps locally edited fields is a separate step (ticket 0049).
-Until it exists, do not re-run an import over a store you have cleaned up: the v0.1 importer ignores these rules.
+The file is replaced atomically. An unreadable file is never overwritten: a lifecycle operation stops with a message and nothing
+moves, and the importer falls back to no rules and becomes dry-run only.

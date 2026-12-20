@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Populate the running app's store from a folder of ticket files, read-only.
-#   scripts/populate-from-folder.sh <tickets-dir> [project-map.yaml] [--sample]
-# The folder is mounted read-only into a one-off container that shares the app's data volume.
+# Check or apply an import from a folder of ticket files, read-only.
+#   scripts/populate-from-folder.sh <tickets-dir> [--apply] [--allow-new-projects] [--stage]
+# Without --apply this is a dry run: it prints what would change and writes nothing. --stage saves the plan so a person can
+# review and apply it in the web UI. The folder is mounted read-only into a one-off container that shares the app's data
+# volume. Import rules (aliases, ignores, tombstones) live in the data directory; see: pm rules --help.
+# Sample data is never loaded here; use: pm sample load --as-human --yes
 # Run from the repo directory (where docker-compose.yml and .env live).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-TICKETS=$(realpath "${1:?usage: $0 <tickets-dir> [project-map.yaml] [--sample]}")
-MAP="${2:-}"
-SAMPLE="${3:-}"
+TICKETS=$(realpath "${1:?usage: $0 <tickets-dir> [--apply] [--allow-new-projects] [--stage]}")
+shift
 [ -d "$TICKETS" ] || { echo "not a directory: $TICKETS" >&2; exit 2; }
 
 # Guard: refuse if the data directory's mount is missing (set PM_STORAGE_MOUNT to enable the check).
@@ -16,15 +18,18 @@ if [ -n "${PM_STORAGE_MOUNT:-}" ]; then
   mountpoint -q "$PM_STORAGE_MOUNT" || { echo "storage is not mounted: $PM_STORAGE_MOUNT" >&2; exit 7; }
 fi
 
-args=(run --rm --no-deps -v "$TICKETS:/import/tickets:ro")
-cmd=(pm import /import/tickets --profile brain --apply --as-human --yes --actor populate-script --json --summary)
-if [ -n "$MAP" ] && [ -f "$MAP" ]; then
-  args+=(-v "$(realpath "$MAP"):/import/project-map.yaml:ro")
-  cmd+=(--project-map /import/project-map.yaml)
-fi
-docker compose "${args[@]}" pm-app "${cmd[@]}"
+# The container has no git, so the branch and commit are read here on the host (read-only) and passed in.
+branch=$(git -C "$TICKETS" rev-parse --abbrev-ref HEAD 2>/dev/null || true)
+commit=$(git -C "$TICKETS" rev-parse --short HEAD 2>/dev/null || true)
 
-if [ "$SAMPLE" = "--sample" ]; then
-  docker compose run --rm --no-deps pm-app pm import /app/fixtures/sample-learning.pm-bundle.jsonl \
-    --apply --as-human --yes --actor populate-script --json --summary
-fi
+extra=()
+for arg in "$@"; do
+  case "$arg" in
+    --apply) extra+=(--apply --as-human --yes --actor populate-script) ;;
+    --allow-new-projects|--stage) extra+=("$arg") ;;
+    *) echo "unknown option: $arg" >&2; exit 2 ;;
+  esac
+done
+
+docker compose run --rm --no-deps -e PM_SOURCE_BRANCH="$branch" -e PM_SOURCE_COMMIT="$commit" \
+  -v "$TICKETS:/import/tickets:ro" pm-app pm import /import/tickets --profile brain "${extra[@]}"

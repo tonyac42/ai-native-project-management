@@ -18,6 +18,8 @@ _SCHEMA_CACHE: dict[str, dict] = {}
 TYPES = ["project", "item", "gate", "question", "decision", "note", "artifact", "prompt", "dialogue", "run", "bundle"]
 # Fields the local app owns; an import never overwrites them.
 LOCAL_ONLY = {"ready", "imported", "x-pm", "ref", "created", "updated"}
+# Item fields a mirror never overwrites after the item exists (lifecycle section 5), besides the ones a person edited.
+LOCAL_ITEM_FIELDS = {"tags", "space", "task_type", "effectivity", "stage", "due"}
 
 
 def schema(name: str) -> dict:
@@ -107,6 +109,7 @@ def _read_dir(d: Path) -> tuple[dict, list[dict]]:
 # ---------- planning and applying ----------
 def _normalise(rec: dict, header: dict) -> dict:
     r = dict(rec)
+    r.pop("_lazy", None)  # a transient marker set by importing.resolve; never stored
     r.setdefault("pm_format", FORMAT_VERSION)
     r.setdefault("source", header.get("source", "pm"))
     r["id"] = str(r.get("id", ""))
@@ -126,7 +129,50 @@ def _cmp(rec: dict) -> dict:
     return {k: v for k, v in rec.items() if k not in LOCAL_ONLY}
 
 
+def _raw_of(rec: dict, source: str) -> str:
+    """The project string the source wrote for a record, normalised (x-<source>.project_raw), or '' when unknown."""
+    from .rules import normalise_raw
+
+    return normalise_raw((rec.get(f"x-{source}") or {}).get("project_raw", ""))
+
+
+def merge_record(existing: dict, rec: dict, header: dict) -> tuple[dict, list[str]]:
+    """Field ownership (lifecycle section 5): combine a stored record with an incoming one. Returns the merged record and
+    the names of incoming fields that differed but were kept as local.
+
+    * A project from an adapter is create-once: only x-<source> and external_ids are refreshed.
+    * An item takes the incoming value of every field except: bookkeeping (ready, imported, x-pm, ref, created, updated),
+      fields named in x-pm.local_fields, the local-only item fields when the source is an adapter, and `project` when the
+      item is pinned or when the source's own project string has not changed since the last import. The last rule means a
+      change in the import rules alone never moves a ticket that is already filed."""
+    source = header.get("source") or "pm"
+    adapter = source != "pm"
+    if rec["type"] == "project" and adapter:
+        keep_x = {f"x-{source}", "external_ids"}
+        merged = {**existing, **{k: v for k, v in rec.items() if k in keep_x}}
+        if "external_ids" in rec:
+            merged["external_ids"] = {**(existing.get("external_ids") or {}), **rec["external_ids"]}
+        kept = sorted(k for k in rec if k not in LOCAL_ONLY and k not in keep_x and rec[k] != existing.get(k))
+        return merged, kept
+    xpm = existing.get("x-pm") or {}
+    protected = set(xpm.get("local_fields") or [])
+    if adapter and rec["type"] == "item":
+        protected |= LOCAL_ITEM_FIELDS
+    if xpm.get("project_pinned"):
+        protected.add("project")
+    elif adapter and rec["type"] == "item" and rec.get("project") != existing.get("project"):
+        known = "project_raw" in (existing.get(f"x-{source}") or {})  # records from an older import did not keep it
+        if not known or _raw_of(rec, source) == _raw_of(existing, source):
+            protected.add("project")
+    merged = {**existing, **{k: v for k, v in rec.items() if k not in LOCAL_ONLY and k not in protected}}
+    kept = sorted(k for k in protected if k in rec and k not in LOCAL_ONLY and rec[k] != existing.get(k))
+    return merged, kept
+
+
 def plan(store, recs: list[dict], header: dict | None = None, mode: str = "upsert") -> dict:
+    """Compare incoming records with the store and change nothing. The result lists create, update and skip
+    operations (with `changed` and `kept` field names for updates), errors, and the review data an adapter attached to the
+    header (`x-import`): source, projects found, skipped files, warnings, blocking problems."""
     header = header or {}
     mode = header.get("mode", mode)
     ops, errors, seen = [], [], set()
@@ -148,18 +194,38 @@ def plan(store, recs: list[dict], header: dict | None = None, mode: str = "upser
             continue
         existing = _find_existing(store, rec)
         if existing is None:
-            ops.append({"action": "create", "ref": rec["ref"], "type": rec["type"], "record": rec})
+            ops.append({"action": "create", "ref": rec["ref"], "type": rec["type"], "record": rec, "lazy": bool(raw.get("_lazy"))})
         else:
-            merged = {**existing, **{k: v for k, v in rec.items() if k not in LOCAL_ONLY}}
+            merged, kept = merge_record(existing, rec, header)
             if mode == "create-only" or _cmp(merged) == _cmp(existing):
-                ops.append({"action": "skip", "ref": existing["ref"], "type": rec["type"], "record": existing})
+                ops.append({"action": "skip", "ref": existing["ref"], "type": rec["type"], "record": existing, "kept": kept})
             else:
                 changed = sorted(k for k in _cmp(merged) if _cmp(merged).get(k) != _cmp(existing).get(k))
-                ops.append({"action": "update", "ref": existing["ref"], "type": rec["type"], "record": merged, "changed": changed})
+                ops.append({"action": "update", "ref": existing["ref"], "type": rec["type"], "record": merged, "changed": changed,
+                            "kept": kept})
+    ops, lazy = _drop_unused_projects(ops, header)
     counts = {a: sum(1 for o in ops if o["action"] == a) for a in ("create", "update", "skip")}
     counts["invalid"] = len(errors)
-    return {"counts": counts, "operations": [{k: v for k, v in o.items() if k != "record"} for o in ops],
-            "errors": errors, "_ops": ops}
+    xi = header.get("x-import") or {}
+    kept_total = sum(len(o.get("kept") or []) for o in ops)
+    return {"counts": counts, "operations": [{k: v for k, v in o.items() if k not in ("record", "lazy")} for o in ops],
+            "errors": errors, "_ops": ops, "kept_local": kept_total, "lazy_projects": lazy,
+            "source": xi.get("source"), "projects_found": xi.get("projects_found", []), "skipped_files": xi.get("skipped", []),
+            "warnings": xi.get("warnings", []), "blocking": list(xi.get("blocking", [])), "tombstoned": xi.get("tombstoned", []),
+            "mode": mode}
+
+
+def _drop_unused_projects(ops: list[dict], header: dict) -> tuple[list[dict], list[str]]:
+    """An import never creates a project that no ticket in this plan will end up in (for example Unsorted, when every
+    ticket that would go there is already filed); only projects the resolver marked lazy are dropped. Returns the kept operations and the slugs that were dropped."""
+    used = {o["record"].get("project") for o in ops if o["type"] == "item" and o["action"] in ("create", "update")}
+    keep, dropped = [], []
+    for o in ops:
+        if o["type"] == "project" and o["action"] == "create" and o.get("lazy") and o["record"]["id"] not in used:
+            dropped.append(o["record"]["id"])
+        else:
+            keep.append(o)
+    return keep, dropped
 
 
 def _project_exists(store, slug) -> bool:
@@ -179,11 +245,18 @@ def _find_existing(store, rec: dict) -> dict | None:
     return None
 
 
-def apply(store, plan_: dict, actor: Actor, bundle_id: str = "adhoc") -> dict:
-    """Apply a plan. All or nothing at the validation level: any invalid record aborts the apply."""
+def apply(store, plan_: dict, actor: Actor, bundle_id: str = "adhoc", plan_id: str | None = None) -> dict:
+    """Apply a plan. All or nothing at the validation level: any invalid record, an unresolved project name, or an invalid
+    rules file stops the apply before anything is written. One `import.apply` event summarises the import."""
     actor.require_human("Applying an import", "Run a dry run, then apply as a human: the Import page, or pm import ... --apply --as-human")
     if plan_["errors"]:
         raise PMError("VALIDATION", f"{len(plan_['errors'])} record(s) failed validation; nothing was applied.", details=plan_["errors"][:20])
+    if plan_.get("dry_run_only"):
+        raise PMError("VALIDATION", "The import rules file is invalid, so imports are dry-run only.",
+                      "Fix or remove config/import-rules.yaml in the data directory, then check again.", details=plan_.get("rules_error"))
+    if plan_.get("blocking"):
+        raise PMError("VALIDATION", "Some project names need a decision before this can be applied.", "Resolve them on the review page.",
+                      details=plan_["blocking"][:20])
     order = {"project": 0}
     done = {"create": 0, "update": 0, "skip": 0}
     for op in sorted(plan_["_ops"], key=lambda o: order.get(o["type"], 1)):
@@ -201,6 +274,9 @@ def apply(store, plan_: dict, actor: Actor, bundle_id: str = "adhoc") -> dict:
                 rec[k] = now()
         rec["x-pm"] = {**rec.get("x-pm", {}), "imported_by": actor.name, "bundle": bundle_id}
         store.save(rec, actor, f"import.{op['action']}", bundle_id)
+    store.event(actor, "import.apply", None, {"bundle": bundle_id, "plan_id": plan_id, "counts": done, "source": plan_.get("source"),
+                                              "kept_local": plan_.get("kept_local", 0), "skipped_files": len(plan_.get("skipped_files") or []),
+                                              "warnings": len(plan_.get("warnings") or [])})
     return done
 
 

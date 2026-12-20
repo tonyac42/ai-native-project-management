@@ -10,10 +10,10 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, interchange, lifecycle
+from . import __version__, importing, interchange, lifecycle
 from .api import store
 from .errors import Actor, PMError
-from .store import ITEM_STATUSES, is_counted, is_mirrored
+from .store import ITEM_STATUSES, is_counted, is_mirrored, read_only_message
 
 WEB = Path(__file__).parent / "web"
 templates = Jinja2Templates(directory=str(WEB / "templates"))
@@ -161,7 +161,7 @@ def item_set(request: Request, ref: str = Form(...), field: str = Form(...), val
     item = store().find_item(ref)
     if is_mirrored(item) and field in ("status", "ready"):
         # Mirrored tickets are owned by their source while the mirror is read-only (lifecycle section 5, draft review BUG-3).
-        raise PMError("READ_ONLY", "This ticket belongs to the brain.", "Change it with bin/tickets; the next sync brings the change here.")
+        raise PMError("READ_ONLY", *read_only_message(item))
     store().item_set(ref, {field: v}, HUMAN)
     return back(request)
 
@@ -187,7 +187,7 @@ def interchange_run(request: Request, bundle: str = Form(""), action: str = Form
     result, err = None, None
     try:
         header, recs = interchange.read_bundle(text=bundle)
-        pl = interchange.plan(st, recs, header)
+        pl = importing.build_bundle_plan(st, header, recs)
         applied = interchange.apply(st, pl, HUMAN, header.get("id", "pasted")) if action == "apply" else None
         result = {"counts": pl["counts"], "operations": pl["operations"], "errors": pl["errors"], "applied": applied,
                   "applied_mode": action == "apply"}

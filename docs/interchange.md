@@ -17,6 +17,9 @@ Rules enforced:
 - Import is a dry run unless applied by a human. All records are validated before anything is written.
 - Upsert key: `source` plus `external_ids[source]`, falling back to `ref`. Re-running a bundle changes nothing.
 - `ready` is forced to `false` on create and never overwritten on update. Imported items are flagged `imported: true`.
+- Field ownership: a project from an adapter is create-once, and an item update never touches local fields or `x-pm.local_fields`. See `docs/import-rules.md`.
+- Item `project` values that are not slugs (or are placeholders) are raw names and go through the import rules; the source's own string is kept in `x-<source>.project_raw` and its ready flag in `x-<source>.ready`.
+- `pm import ... --stage` saves the dry-run plan under `workspace/inbox/plans/` (7 days) for review.
 - An import never deletes. Bundle directories reject paths that escape the directory.
 
 Commands: `pm schema list`, `pm schema print item`, `pm example item`, `pm schema validate <file>`, `pm import <path>`, `pm export --project <slug>`.
