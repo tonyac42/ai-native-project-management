@@ -67,8 +67,13 @@ def c_doctor(a):
     except PMError as e:
         problems.append(e.message)
     problems += [f"module {m['path']}: {m['error']}" for m in st.registry.errors]
-    problems += [f"unreadable record {u['path']}: {u['message']}" for u in st.unreadable()]
-    return {"ok": not problems, "problems": problems, "storage": chk}, "ok" if not problems else "; ".join(problems)
+    bad = st.unreadable()
+    problems += [f"unreadable record {u['path']}: {u['message']}" for u in bad]
+    unatt = st.unattested() if chk["sentinel"] or st.ws.exists() else []
+    text = "ok" if not problems else "; ".join(problems)
+    if unatt:
+        text += f"\n{len(unatt)} unattested change(s): " + ", ".join(u["ref"] for u in unatt)
+    return {"ok": not problems, "problems": problems, "unreadable": bad, "unattested": unatt, "storage": chk}, text
 
 
 def c_reindex(a):
@@ -93,7 +98,8 @@ def c_project_list(a):
 def c_project_show(a):
     st = _store()
     p = st.project(a.slug)
-    return {**st.project_summary(p), "stages": st.registry.stages(p), "gates": st.gates(a.slug), "body": p.get("body", "")}, p["title"]
+    return {**st.project_summary(p), "stages": st.registry.stages(p), "gates": st.gates(a.slug), "body": p.get("body", ""),
+            "spec": st.project_spec(a.slug)}, p["title"]
 
 
 def c_project_new(a):
@@ -211,6 +217,18 @@ def c_item_add(a):
 def c_item_set(a):
     r = _store().item_set(a.id, _parse_kv(a.fields), _actor(a))
     return r, f"Updated {r['ref']}."
+
+
+def c_item_claim(a):
+    r = _store().item_claim(a.id, _actor(a))
+    return r, f"{r['ref']} is now claimed by {r['assignee']}."
+
+
+def c_mode(a):
+    st = _store()
+    if a.mode:
+        st.set_mode(a.mode, _actor(a))
+    return {"mode": st.mode()}, st.mode()
 
 
 def c_item_move(a):
@@ -478,6 +496,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("status", c_status, "counts, pending gates, storage check")
     add("doctor", c_doctor, "check storage guard and module loading")
     add("reindex", c_reindex, "rebuild the SQLite index from files")
+    add("mode", c_mode, "show or set the view lens: contributor or leader", A("mode", nargs="?", choices=["contributor", "leader"]))
     group("module", "modules")
     add("module list", c_module_list, "list loaded modules")
     group("project", "projects")
@@ -513,6 +532,7 @@ def build_parser() -> argparse.ArgumentParser:
         A("--tag", action="append"), A("--task-type"), A("--estimate", help="unit:value, e.g. tokens:15000"), A("--status", choices=ITEM_STATUSES))
     add("item set", c_item_set, "set fields (field=value); ready and done are human-only", A("id"), A("fields", nargs="+"))
     add("item move", c_item_move, "move an item to a status", A("id"), A("status", choices=ITEM_STATUSES))
+    add("item claim", c_item_claim, "take a ready, unblocked item (sets assignee and in-progress)", A("id"))
     add("item log", c_item_log, "append a dated line to the item's log", A("id"), A("text"))
     group("gate", "human-review gates")
     add("gate list", c_gate_list, "list gates", A("--project"), A("--pending", action="store_true"))

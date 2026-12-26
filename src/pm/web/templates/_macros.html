@@ -1,5 +1,5 @@
 {# Shared pieces: the CLI twin line, a field error, and the project table body. Dict data is read with subscripts or attributes of
-   fixed names; the template lint test forbids dot-access of dict method names. #}
+   fixed names; the template check test forbids dot-access of dict method names. #}
 {% macro twin(command) %}<p class="twin">{{ command }}</p>{% endmacro %}
 
 {% macro field_error(errors, name) %}{% if errors and errors[name] %}<p class="fielderr" id="err-{{ name }}">{{ errors[name] }}</p>{% endif %}{% endmacro %}

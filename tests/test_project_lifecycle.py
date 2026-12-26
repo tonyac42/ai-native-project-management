@@ -377,7 +377,7 @@ def test_parallel_writers_do_not_lose_updates(store):
         t.join()
     assert not errors
     body = store.get(ref)["body"]
-    assert sum(1 for i in range(n) if f": line {i}\n" in body) == n, body
+    assert sum(1 for i in range(n) if f": line {i}\n" in body + "\n") == n, body
     assert store.project("demo")["group"].startswith("g")
     assert len([e for e in Store(store.root).events(500) if e["action"] == "item.log"]) == n
 

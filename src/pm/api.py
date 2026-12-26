@@ -62,6 +62,19 @@ def reindex():
     return ok(store().reindex_report())
 
 
+@router.get("/mode")
+def get_mode():
+    return ok({"mode": store().mode()})
+
+
+@router.put("/mode")
+async def put_mode(request: Request):
+    b = await json_body(request)
+    st = store()
+    st.set_mode(str(b.get("mode", "")), actor_of(request))
+    return ok({"mode": st.mode()})
+
+
 @router.get("/status")
 def status():
     return ok(store().status())
@@ -185,6 +198,11 @@ async def item_new(request: Request):
 async def item_log(key: str, request: Request):
     b = await request.json()
     return ok(store().item_log(key, str(b.get("text", "")), actor_of(request)))
+
+
+@router.post("/items/{key:path}/claim")
+def item_claim(key: str, request: Request):
+    return ok(store().item_claim(key, actor_of(request)))
 
 
 @router.get("/items/{key:path}")

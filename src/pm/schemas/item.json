@@ -25,6 +25,7 @@
     "task_type": { "type": "string" },
     "effectivity": { "enum": ["high", "medium", "low"] },
     "due": { "type": "string" },
-    "tags": { "type": "array", "items": { "type": "string" } }
+    "tags": { "type": "array", "items": { "type": "string" } },
+    "thinking_tool": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" }
   }
 }

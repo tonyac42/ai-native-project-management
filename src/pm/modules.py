@@ -78,6 +78,18 @@ class Registry:
         man = self.modules.get(module or "") or {}
         return list((man.get("provides") or {}).get("methods", []))
 
+    def thinking_tools(self) -> list[dict]:
+        """Named, templated checklists or prompts that modules offer for thinking about work (the `thinking_tools` slot).
+        Each is {id, title, space?, steps, module}; the core carries only the slot, never the tools."""
+        out = []
+        for mid, man in self.modules.items():
+            for t in (man.get("provides") or {}).get("thinking_tools", []):
+                out.append({**t, "module": mid})
+        return out
+
+    def thinking_tool(self, tool_id: str) -> dict | None:
+        return next((t for t in self.thinking_tools() if t["id"] == tool_id), None)
+
     def stages(self, project: dict) -> list[dict]:
         return self.get_type(project.get("module"), project.get("project_type")).get("stages", [])
 

@@ -1,0 +1,31 @@
+module_format: "1.0"
+id: thinking
+title: "Thinking tools"
+version: "0.1.0"
+description: "Neuro-Linguistic Programming techniques as templated checklists: problem space, solution space and modeling."
+trust: data-only
+provides:
+  thinking_tools:
+    - id: problem_space
+      title: "Problem space"
+      space: problem
+      steps:
+        - "State the present situation in observable terms: what is seen, heard and measured"
+        - "State the desired outcome in positive terms, with evidence that tells you it has been reached"
+        - "Name what is in the way, and what is not yet known"
+        - "Separate facts from interpretation, and label each guess as a guess"
+    - id: solution_space
+      title: "Solution space"
+      space: solution
+      steps:
+        - "List the resources already available: skills, tools, people and time"
+        - "Generate at least three different ways to reach the outcome before choosing one"
+        - "Check each way against the desired outcome and its side effects"
+        - "Pick the smallest next action and say how you will know it worked"
+    - id: modeling
+      title: "Modeling"
+      steps:
+        - "Pick someone who gets the result you want"
+        - "Describe what they do, step by step, in observable terms"
+        - "Describe what they say to themselves and what they believe about the task"
+        - "Try the sequence yourself, note what changes, and keep only what helps"

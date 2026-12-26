@@ -113,6 +113,8 @@ def _normalise(rec: dict, header: dict) -> dict:
     r.setdefault("pm_format", FORMAT_VERSION)
     r.setdefault("source", header.get("source", "pm"))
     r["id"] = str(r.get("id", ""))
+    if "body" in r:
+        r["body"] = records.canonical_body(r["body"])
     r["ref"] = records.ref_of(r)
     now = header.get("generated") or "1970-01-01"
     r.setdefault("created", now)

@@ -7,6 +7,7 @@ Files (Markdown with front matter) are the source of truth. The SQLite index und
 import fcntl
 import json
 import os
+import re
 import sqlite3
 import threading
 import uuid
@@ -16,13 +17,14 @@ from pathlib import Path
 
 from . import FORMAT_VERSION
 from . import records
+from .kinds import AUTONOMY, KindsMixin, check_fields
 from .errors import Actor, PMError
 from .modules import Registry, default_paths
 
 ITEM_STATUSES = ["backlog", "needs-input", "in-progress", "review", "done", "dropped"]
 SETTABLE = {
     "title", "status", "priority", "assignee", "ready", "human-required", "blocked", "stage", "tags", "due",
-    "estimate", "kind", "task_type", "effectivity", "space", "depends_on", "body", "project",
+    "estimate", "kind", "task_type", "effectivity", "space", "depends_on", "body", "project", "thinking_tool",
 }
 # Fields of a mirrored item that the source owns while the mirror is read-only (lifecycle section 5). The rest are local.
 SOURCE_OWNED_ITEM = {"title", "status", "priority", "assignee", "depends_on", "estimate", "human-required", "blocked", "body"}
@@ -66,7 +68,7 @@ def now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-class Store:
+class Store(KindsMixin):
     def __init__(self, data_dir: str | os.PathLike | None = None, registry: Registry | None = None):
         self.root = Path(data_dir or os.environ.get("PM_DATA_DIR") or "pm-data").resolve()
         self.ws = self.root / "workspace"
@@ -282,11 +284,29 @@ class Store:
             held[key] = 0
             fh.close()  # closing the descriptor releases the flock
 
+    def _highest_used(self, prefix: str) -> int:
+        """The largest number already used by a file of this id prefix, in the workspace or the trash. Used to
+        restart a counter that was lost, so an id is never handed out twice."""
+        rx = re.compile(rf"^{re.escape(prefix)}(\d+)-")
+        best = 0
+        for base in (self.ws, self.root / "trash"):
+            for p in base.rglob("*.md") if base.exists() else []:
+                m = rx.match(p.name)
+                if m:
+                    best = max(best, int(m.group(1)))
+        return best
+
     def next_id(self, kind: str, prefix: str = "", width: int = 4) -> str:
+        """Hand out the next id of a kind. The counter only moves forward, so deleting or trashing a record never frees its id."""
+        self.guard()  # a missing drive must refuse before any counter moves
         with self.lock():
             f = self.ws / ".counters.json"
-            data = json.loads(f.read_text()) if f.exists() else {}
-            n = int(data.get(kind, 0)) + 1
+            try:
+                data = json.loads(f.read_text()) if f.exists() else {}
+            except ValueError:
+                data = {}
+            n = int(data[kind]) if kind in data else self._highest_used(prefix)
+            n += 1
             data[kind] = n
             records.atomic_write(f, json.dumps(data))
             return f"{prefix}{n:0{width}d}"
@@ -297,7 +317,7 @@ class Store:
             return self.ws / "projects" / rec["id"] / "project.md"
         slug = records.slugify(rec.get("title") or rec["id"])
         stem = f"{rec['id']}-{slug}" if rec.get("source", "pm") == "pm" else f"{rec['source']}-{rec['id']}-{slug}"
-        if t in ("item", "gate", "question"):
+        if t in ("item", "gate", "question") or (t == "decision" and rec.get("project")):
             return self.ws / "projects" / (rec.get("project") or "_unassigned") / f"{t}s" / f"{stem}.md"
         return self.ws / f"{t}s" / f"{stem}.md"
 
@@ -336,7 +356,8 @@ class Store:
         rec["ref"] = records.ref_of(rec)
         rec.setdefault("created", now())
         rec["updated"] = rec.get("updated") if action.startswith("import") else now()
-        errs = validate_record(rec)
+        rec["body"] = records.canonical_body(rec.get("body"))  # so a rebuilt index matches exactly
+        errs = validate_record(rec) + check_fields(rec)
         if errs:
             raise PMError("VALIDATION", "Record failed validation.", details=errs)
         with self.lock():
@@ -366,6 +387,8 @@ class Store:
         from . import lifecycle  # local import: lifecycle builds on the store
 
         self.guard()  # a missing drive is reported before any input problem
+        if autonomy not in AUTONOMY:
+            raise PMError("VALIDATION", f"Autonomy must be one of {', '.join(AUTONOMY)}.", details={"field": "autonomy"})
         title = (title or "").strip()
         if not 1 <= len(title) <= 100:
             raise PMError("VALIDATION", "A title is 1 to 100 characters.", details={"field": "title"})
@@ -384,8 +407,15 @@ class Store:
                    "body": body or ""}
             return self.save(rec, actor, "project.create")
 
+    def _advise_check(self, project: dict | None, actor: Actor, what: str) -> None:
+        """At autonomy `advise` agents may read and comment only, so a write other than a log line is refused for them."""
+        if project and project.get("autonomy") == "advise" and not actor.is_human:
+            raise PMError("GATE_HUMAN_ONLY", f"{what} is human-only while the project's autonomy is advise.",
+                          "A human can do it, or raise the project's autonomy to propose.")
+
     def item_new(self, project: str, title: str, actor: Actor, **fields) -> dict:
-        self.project(project)
+        self.guard()  # a missing drive is reported before any input problem
+        self._advise_check(self.project(project), actor, "Adding an item")
         rec = {"type": "item", "id": self.next_id("item"), "source": "pm", "title": title, "project": project,
                "kind": fields.pop("kind", None) or "task", "status": "backlog", "priority": "P2", "ready": False,
                "human-required": False, "blocked": False, "body": fields.pop("body", "") or ""}
@@ -397,7 +427,7 @@ class Store:
             actor.require_human("Creating an item as done", "A human can mark it done in the web UI.")
         return self.save(rec, actor, "item.create")
 
-    def item_set(self, key: str, changes: dict, actor: Actor) -> dict:
+    def item_set(self, key: str, changes: dict, actor: Actor, action: str | None = None) -> dict:
         """Change item fields under the lock. Moving an item to another project (field `project`) is an
         item.move event; for a mirrored item it is pinned so an import will not move it back."""
         for k in changes:
@@ -411,6 +441,7 @@ class Store:
             raise PMError("VALIDATION", f"Status must be one of {', '.join(ITEM_STATUSES)}.")
         with self.lock():
             rec = self.find_item(key)
+            self._advise_check(self.get(f"pm:project/{rec.get('project')}"), actor, "Changing an item")
             if is_mirrored(rec):
                 owned = sorted(k for k in changes if k in SOURCE_OWNED_ITEM and rec.get(k) != changes[k])
                 if owned:  # the adapter is a read-only mirror: its fields change at the source, not here
@@ -428,7 +459,7 @@ class Store:
             if changes.get("ready") is True:
                 rec["x-pm"] = {**rec.get("x-pm", {}), "ready_by": actor.name, "ready_via": actor.via,
                                "attested": actor.via == "web"}
-            return self.save(rec, actor, "item.move" if moving else "item.update", list(changes))
+            return self.save(rec, actor, action or ("item.move" if moving else "item.update"), list(changes))
 
     def _move_item(self, rec: dict, target: str, actor: Actor) -> None:
         """Re-home an item record in memory: checks the target, clears a stage the target lacks, pins a mirrored item."""

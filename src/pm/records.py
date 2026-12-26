@@ -23,6 +23,12 @@ _Loader.add_implicit_resolver("tag:yaml.org,2002:int", re.compile(r"^(?:0|-?[1-9
 _FM = re.compile(r"\A---\s*\n(.*?)\n---[ \t]*\n?(.*)\Z", re.S)
 
 
+def canonical_body(body) -> str:
+    """The one stored form of a body: no leading blank lines and no trailing whitespace. A file round trip gives exactly this,
+    so the index, the file and an incoming import compare equal."""
+    return (body or "").lstrip("\n").rstrip()
+
+
 def parse(text: str) -> dict:
     """Parse a record file into a dict: front matter keys plus 'body'."""
     m = _FM.match(text)
@@ -31,7 +37,7 @@ def parse(text: str) -> dict:
     fm = yaml.load(m.group(1), Loader=_Loader) or {}
     if not isinstance(fm, dict):
         raise ValueError("front matter must be a mapping")
-    fm["body"] = m.group(2).lstrip("\n")
+    fm["body"] = canonical_body(m.group(2))
     return fm
 
 
