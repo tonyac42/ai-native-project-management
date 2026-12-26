@@ -361,6 +361,14 @@ def export(project: str, format: str = "jsonl"):
     return PlainTextResponse(interchange.to_jsonl(header, recs), media_type="application/x-ndjson")
 
 
+@router.get("/example/{rtype}")
+def example(rtype: str):
+    """A valid example record of a type (the twin of `pm example`)."""
+    if rtype not in interchange.example_types():
+        raise PMError("NOT_FOUND", f"No example for {rtype}.", "Known: " + ", ".join(interchange.example_types()))
+    return ok(interchange.example(rtype))
+
+
 @router.get("/schema/{name}")
 def schema(name: str):
     if name not in interchange.schema_names():

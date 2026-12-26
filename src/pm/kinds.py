@@ -162,6 +162,41 @@ class KindsMixin:
                               "Only ready, unblocked backlog items that do not need a human can be claimed.")
             return self.item_set(rec["ref"], {"assignee": actor.name, "status": "in-progress"}, actor, action="item.claim")
 
+    # ---------- links and the next item ----------
+    def item_link(self, key: str, rel: str, ref: str, actor: Actor) -> dict:
+        """Add a link from an item to another record. The relation `depends_on` goes into the item's dependency list."""
+        if not re.fullmatch(r"[a-z][a-z0-9_-]*", rel or ""):
+            raise PMError("VALIDATION", "A relation is lowercase words, for example depends_on.", details={"field": "rel"})
+        if not re.fullmatch(r"([a-z0-9-]+:[a-z]+/)?[A-Za-z0-9-]+", ref or ""):
+            raise PMError("VALIDATION", "A reference looks like pm:item/0007.", details={"field": "ref"})
+        with self.lock():
+            rec = self.find_item(key)
+            if rel == "depends_on":
+                deps = list(rec.get("depends_on") or [])
+                if ref in deps:
+                    return rec
+                changes = {"depends_on": [*deps, ref]}
+                return self.item_set(rec["ref"], changes, actor, action="item.link")
+            links = list(rec.get("links") or [])
+            if {"rel": rel, "ref": ref} in links:
+                return rec
+            rec["links"] = [*links, {"rel": rel, "ref": ref}]
+            return self.save(rec, actor, "item.link", {"rel": rel, "ref": ref})
+
+    def _dependency_done(self, dep: str) -> bool:
+        try:
+            return self.find_item(dep)["status"] == "done"
+        except PMError:
+            return False  # an unknown dependency is never treated as finished
+
+    def item_next(self, project: str | None = None) -> dict | None:
+        """The next eligible item: ready, not blocked, not human-required, every dependency done, status backlog or
+        in-progress. Ordered by priority, then id."""
+        rows = [i for i in self.items(project=project) if i.get("ready") and not i.get("blocked") and not i.get("human-required")
+                and i.get("status") in ("backlog", "in-progress") and all(self._dependency_done(d) for d in i.get("depends_on") or [])]
+        rows.sort(key=lambda i: (i.get("priority", "P2"), i["id"]))
+        return rows[0] if rows else None
+
     # ---------- unattested marker ----------
     def unattested(self) -> list[dict]:
         """Items marked ready and gates decided without a web session behind them: [{ref, type, by, via}]."""

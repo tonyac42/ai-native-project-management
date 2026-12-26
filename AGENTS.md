@@ -8,6 +8,15 @@
 
 ## Using the PM app from another repository
 
-- Record work with the `pm` CLI or POST to `/api/v1`. Items are always created `ready:false`.
-- Never set `ready:true`, move an item to `done`, approve a gate or apply an import. Move finished work to `review` and log what changed and how to verify it.
-- Set `PM_ACTOR` (or the `X-PM-Actor` header). Do dry runs first. Never put secrets in a record.
+Paste this block into the agent instructions of any repository that records work in the PM app. The same text is in `docs/spec/agent-interface.md`.
+
+```
+## Using the PM app
+- Record work with the `pm` CLI. Run `pm help --json` and `pm schema list` if unsure.
+- Create items with `pm item add`; they are always ready:false. Never set ready:true, never move an item to done, never approve gates, never run `pm import --apply`. Move finished work to `review` and write a log line with what changed and how to verify.
+- Ask a question with `pm question ask`; do not guess missing facts, and do not put secrets in any record.
+- Before bulk importing, run `pm import <bundle> --dry-run --json` and fix every validation error.
+- Set PM_ACTOR to your name so your work is attributed.
+```
+
+The HTTP twin of every command is under `/api/v1` (send `X-PM-Actor`). `pm help --json` lists every command.

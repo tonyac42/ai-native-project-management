@@ -29,7 +29,8 @@ def schema(name: str) -> dict:
 
 
 def schema_names() -> list[str]:
-    return ["envelope", "item", "project", "gate"]
+    """Every JSON Schema shipped with the app, by file name."""
+    return sorted(p.name[:-5] for p in resources.files("pm.schemas").iterdir() if p.name.endswith(".json"))
 
 
 def validate_record(rec: dict) -> list[str]:
@@ -40,7 +41,9 @@ def validate_record(rec: dict) -> list[str]:
     if major != FORMAT_VERSION.split(".")[0]:
         return [f"pm_format {fm.get('pm_format')!r} has an unknown major version; this app reads {FORMAT_VERSION.split('.')[0]}.x"]
     fm = {k: (str(v) if k == "id" else v) for k, v in fm.items()}
-    for name in ("envelope", fm.get("type") if fm.get("type") in schema_names() else None):
+    # A bundle header is not a record: it has its own schema and no created or updated dates.
+    names = ("bundle",) if fm.get("type") == "bundle" else ("envelope", fm.get("type") if fm.get("type") in schema_names() else None)
+    for name in names:
         if not name:
             continue
         for e in jsonschema.Draft202012Validator(schema(name)).iter_errors(fm):
@@ -48,7 +51,13 @@ def validate_record(rec: dict) -> list[str]:
     return errs
 
 
-def example(rtype: str) -> dict:
+def example_types() -> list[str]:
+    """Record types `pm example` can print: every record type plus `bundle`."""
+    return [t for t in TYPES if t != "bundle"] + ["bundle"]
+
+
+def example(rtype: str):
+    """A valid example record of a type (a list of records, header first, for `bundle`)."""
     base = {"pm_format": FORMAT_VERSION, "type": rtype, "id": "example-1", "source": "pm", "created": "2026-01-01", "updated": "2026-01-01"}
     extra = {
         "item": {"title": "Write the importer", "project": "example-project", "kind": "task", "status": "backlog",
@@ -56,7 +65,21 @@ def example(rtype: str) -> dict:
         "project": {"id": "example-project", "title": "Example project", "slug": "example-project", "status": "active",
                     "module": None, "project_type": "generic", "autonomy": "propose"},
         "gate": {"title": "Review the plan", "project": "example-project", "status": "pending"},
+        "question": {"id": "Q-0001", "title": "Which format should the report use?", "project": "example-project", "status": "open"},
+        "decision": {"id": "D-0001", "title": "Keep records as plain files", "label": "confirmed", "date": "2026-01-01"},
+        "note": {"id": "N-0001", "title": "Idea", "tags": ["example"], "space": "problem", "body": "A short note."},
+        "artifact": {"id": "A-0001", "title": "notes.txt", "filename": "notes.txt", "media_type": "text/plain", "size": 12,
+                     "sha256": "0" * 64, "retention": "keep"},
+        "prompt": {"id": "P-0001", "title": "Scope one task", "purpose": "scope", "status": "draft"},
+        "dialogue": {"id": "T-0001", "title": "Discovery chat", "turns": [{"who": "person", "text": "Hello"}]},
+        "run": {"id": "R-0001", "title": "First run", "agent": "example-agent", "item": "pm:item/0001", "status": "requested"},
     }.get(rtype, {"title": "Example"})
+    if rtype == "bundle":
+        head = {"pm_format": FORMAT_VERSION, "type": "bundle", "id": "example-bundle", "source": "example-agent", "mode": "upsert",
+                "generated": "2026-01-01"}
+        proj = example("project")
+        item = {**example("item"), "id": "0001", "ref": "example-agent:item/0001", "source": "example-agent"}
+        return [head, {**proj, "source": "example-agent", "ref": "example-agent:project/example-project"}, item]
     ex = {**base, **extra}
     ex["ref"] = records.ref_of(ex)
     return ex

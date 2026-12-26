@@ -11,6 +11,19 @@ from .adapters import ticket_folder
 from .errors import Actor, PMError
 from .store import ITEM_STATUSES, Store
 
+ENVELOPE = {"success": {"ok": True, "data": "...", "warnings": [], "events": ["evt-..."]},
+            "failure": {"ok": False, "error": {"code": "GATE_HUMAN_ONLY", "message": "...", "hint": "..."}}}
+GATED_FOR_AGENTS = ["item set ready=true", "item move <id> done", "gate approve|reject", "import --apply", "question answer",
+                    "trash purge", "trash restore"]
+_STATE: dict = {"store": None, "warnings": []}
+
+
+class _Parser(argparse.ArgumentParser):
+    """An argument parser that raises a usage error instead of printing and exiting, so --json callers get a JSON document."""
+
+    def error(self, message):
+        raise PMError("USAGE", message, "Run: pm help --json")
+
 EXIT_CODES = {0: "ok", 1: "unexpected error", 2: "usage", 3: "validation failed", 4: "refused by a human gate",
               5: "not found", 6: "conflict", 7: "storage guard failed", 8: "read-only: the record belongs to its source"}
 
@@ -36,6 +49,8 @@ def _parse_kv(pairs: list[str]) -> dict:
 
 def _actor(args) -> Actor:
     name = args.actor or os.environ.get("PM_ACTOR") or "agent"
+    if os.environ.get("PM_ACTOR_CLASS", "agent") != "agent" and not getattr(args, "as_human", False):
+        _STATE["warnings"].append("PM_ACTOR_CLASS is ignored: the class human needs --as-human on the command line.")
     if getattr(args, "as_human", False):
         if not (args.yes or (sys.stdin.isatty() and input("Act as a human at a gate? Type yes: ").strip() == "yes")):
             raise PMError("GATE_HUMAN_ONLY", "--as-human needs an interactive confirmation or --yes.",
@@ -45,7 +60,10 @@ def _actor(args) -> Actor:
 
 
 def _store() -> Store:
-    return Store()
+    """One Store per command run, so the event ids it wrote can be reported in the JSON envelope."""
+    if _STATE["store"] is None:
+        _STATE["store"] = Store()
+    return _STATE["store"]
 
 
 # ---------- command handlers: each returns (data, human_text) ----------
@@ -70,7 +88,7 @@ def c_doctor(a):
     bad = st.unreadable()
     problems += [f"unreadable record {u['path']}: {u['message']}" for u in bad]
     unatt = st.unattested() if chk["sentinel"] or st.ws.exists() else []
-    text = "ok" if not problems else "; ".join(problems)
+    text = ("" if a.quiet else "ok") if not problems else "; ".join(problems)
     if unatt:
         text += f"\n{len(unatt)} unattested change(s): " + ", ".join(u["ref"] for u in unatt)
     return {"ok": not problems, "problems": problems, "unreadable": bad, "unattested": unatt, "storage": chk}, text
@@ -196,6 +214,9 @@ def c_project_stage(a):
 def c_item_list(a):
     st = _store()
     rows = st.items(a.project, a.status, None if a.ready is None else a.ready == "true", include_archived=a.include_archived)
+    rows = [r for r in rows if (not a.stage or r.get("stage") == a.stage) and (not a.assignee or r.get("assignee") == a.assignee)
+            and (not a.tag or a.tag in (r.get("tags") or [])) and (not a.kind or r.get("kind") == a.kind)
+            and (a.blocked is None or bool(r.get("blocked")) == (a.blocked == "true"))]
     return rows, "\n".join(f"{r['ref']:18} {r['status']:12} {r['priority']} {r['title'][:60]}" for r in rows)
 
 
@@ -206,7 +227,8 @@ def c_item_show(a):
 
 def c_item_add(a):
     f = {"kind": a.kind, "priority": a.priority, "stage": a.stage, "body": a.body, "assignee": a.assignee,
-         "tags": a.tag or None, "task_type": a.task_type, "status": a.status}
+         "tags": a.tag or None, "task_type": a.task_type, "status": a.status, "space": a.space,
+         "depends_on": a.depends_on or None, "thinking_tool": a.thinking_tool}
     if a.estimate:
         unit, _, val = a.estimate.partition(":")
         f["estimate"] = {"unit": unit, "value": float(val)}
@@ -231,6 +253,16 @@ def c_mode(a):
     return {"mode": st.mode()}, st.mode()
 
 
+def c_item_link(a):
+    r = _store().item_link(a.id, a.rel, a.ref, _actor(a))
+    return r, f"Linked {r['ref']} {a.rel} {a.ref}."
+
+
+def c_item_next(a):
+    r = _store().item_next(a.project)
+    return r, (f"{r['ref']} {r['title']}" if r else "No item is eligible.")
+
+
 def c_item_move(a):
     r = _store().item_set(a.id, {"status": a.status}, _actor(a))
     return r, f"{r['ref']} is now {r['status']}."
@@ -239,6 +271,39 @@ def c_item_move(a):
 def c_item_log(a):
     r = _store().item_log(a.id, a.text, _actor(a))
     return r, f"Logged on {r['ref']}."
+
+
+def c_decision_add(a):
+    d = _store().decision_new(a.title, a.label, _actor(a), a.project, a.body or "", a.supersedes, space=a.space)
+    return d, f"Decision {d['id']} recorded ({d['label']})."
+
+
+def c_note_add(a):
+    n = _store().note_new(a.title, _actor(a), a.body or "", a.tag or None, a.space, a.project)
+    return n, f"Note {n['id']} added."
+
+
+def c_note_search(a):
+    rows = _store().note_search(a.text, a.tag or None)
+    return rows, "\n".join(f"{r['id']} {r['title']}" for r in rows) or "No notes match."
+
+
+def c_archive_put(a):
+    f = Path(a.file)
+    if f.is_symlink() or not f.is_file():
+        raise PMError("VALIDATION", f"{a.file} is not a regular file.")
+    r = _store().artifact_put(f.read_bytes(), f.name, _actor(a), a.tag or None, a.caption or "", a.retention or "keep")
+    return r, f"Archived {r['id']} ({r['media_type']}, {r['size']} bytes)."
+
+
+def c_archive_list(a):
+    rows = _store().query("artifact")
+    return rows, "\n".join(f"{r['id']} {r['media_type']:20} {r['size']:9} {r['filename']}" for r in rows) or "The archive is empty."
+
+
+def c_archive_verify(a):
+    r = _store().artifact_verify()
+    return r, f"Checked {r['checked']}: {len(r['corrupt'])} corrupt, {len(r['missing'])} missing."
 
 
 def c_gate_list(a):
@@ -447,12 +512,52 @@ def c_schema_validate(a):
 
 def c_example(a):
     ex = interchange.example(a.type)
+    if a.type == "bundle":  # a bundle is JSON lines: the header, then its records
+        return ex, interchange.to_jsonl(ex[0], ex[1:])
     return ex, json.dumps(ex, indent=2)
 
 
 def c_events(a):
-    ev = _store().events(a.limit, a.actor_filter)
+    ev = [e for e in _store().events(a.limit, a.actor_filter) if not a.since or e["ts"] >= a.since]
     return ev, "\n".join(f"{e['ts']} {e['actor']:12} {e['action']:16} {e.get('ref') or ''}" for e in ev)
+
+
+def _describe(parser: argparse.ArgumentParser, path: str = "") -> list[dict]:
+    """Walk the argument parser and list every command with its flags (the data behind `pm help --json`)."""
+    out = []
+    for act in parser._actions:
+        if isinstance(act, argparse._SubParsersAction):
+            helps = {c.dest: c.help for c in act._choices_actions}
+            for name, sp in act.choices.items():
+                full = f"{path} {name}".strip()
+                kids = _describe(sp, full)
+                if kids:
+                    out.append({"command": full, "help": helps.get(name) or sp.description or "", "subcommands": [k["command"] for k in kids]})
+                    out += kids
+                else:
+                    args = []
+                    for x in sp._actions:
+                        if x.dest in ("help", "json", "actor", "as_human", "yes"):
+                            continue
+                        args.append({"name": x.dest, "flags": list(x.option_strings), "required": bool(x.required) or (not x.option_strings and x.nargs != "?"),
+                                     "choices": list(x.choices) if x.choices else None, "default": x.default if x.default not in (None, argparse.SUPPRESS) else None,
+                                     "repeatable": isinstance(x, argparse._AppendAction), "help": x.help or ""})
+                    out.append({"command": full, "help": helps.get(name) or sp.description or "", "arguments": args})
+    return out
+
+
+def c_help(a):
+    cmds = _describe(build_parser())
+    data = {"name": "pm", "version": __version__, "commands": cmds,
+            "global_flags": [{"flag": "--json", "help": "print one JSON document on stdout"},
+                             {"flag": "--actor", "help": "name of the caller; or set PM_ACTOR"},
+                             {"flag": "--as-human", "help": "act at human gates; a soft control, recorded as unattested"},
+                             {"flag": "--yes", "help": "confirm --as-human without a prompt"}],
+            "exit_codes": {str(k): v for k, v in EXIT_CODES.items()}, "envelope": ENVELOPE,
+            "human_only_for_agents": GATED_FOR_AGENTS,
+            "start_here": ["pm schema list", "pm schema print item", "pm example item", "pm example bundle", "pm item add --project <slug> --title <text>",
+                           "pm import <bundle> --dry-run --json"]}
+    return data, "\n".join(f"{c['command']:24} {c['help']}" for c in cmds if "arguments" in c)
 
 
 def c_serve(a):
@@ -470,7 +575,7 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("--as-human", action="store_true", help="act at human gates; soft control, recorded as unattested")
     common.add_argument("--yes", action="store_true", help="confirm --as-human without a prompt")
 
-    p = argparse.ArgumentParser(prog="pm", description="AI-drivable project management. Add --json for machine output.")
+    p = _Parser(prog="pm", description="AI-drivable project management. Add --json for machine output.")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -479,7 +584,7 @@ def build_parser() -> argparse.ArgumentParser:
         names = path.split()
         for n in names[:-1]:
             parser = _groups[n]
-        sp = parser.add_parser(names[-1], parents=[common], help=help_)
+        sp = parser.add_parser(names[-1], parents=[common], help=help_, description=help_)
         for flags, kw in args:
             sp.add_argument(*flags, **kw)
         sp.set_defaults(fn=fn)
@@ -494,7 +599,8 @@ def build_parser() -> argparse.ArgumentParser:
     A = lambda *f, **k: (f, k)  # noqa: E731
     add("init", c_init, "create the data directory and sentinel", A("--confirm-storage", action="store_true"))
     add("status", c_status, "counts, pending gates, storage check")
-    add("doctor", c_doctor, "check storage guard and module loading")
+    add("help", c_help, "list every command, flag and exit code (use --json)")
+    add("doctor", c_doctor, "check storage guard, module loading, unreadable records and unattested changes", A("--quiet", action="store_true", help="print nothing when healthy"))
     add("reindex", c_reindex, "rebuild the SQLite index from files")
     add("mode", c_mode, "show or set the view lens: contributor or leader", A("mode", nargs="?", choices=["contributor", "leader"]))
     group("module", "modules")
@@ -525,13 +631,18 @@ def build_parser() -> argparse.ArgumentParser:
         A("--confirm", help="the slug"), A("--dry-run", action="store_true"))
     group("item", "items")
     add("item list", c_item_list, "list items", A("--project"), A("--status", choices=ITEM_STATUSES), A("--ready", choices=["true", "false"]),
-        A("--include-archived", action="store_true", help="include items of archived and hidden projects"))
+        A("--include-archived", action="store_true", help="include items of archived and hidden projects"),
+        A("--stage"), A("--assignee"), A("--tag"), A("--kind"), A("--blocked", choices=["true", "false"]))
     add("item show", c_item_show, "show one item", A("id"))
     add("item add", c_item_add, "add an item (always ready:false)", A("--project", required=True), A("--title", required=True),
         A("--kind"), A("--priority", choices=["P1", "P2", "P3"]), A("--stage"), A("--body"), A("--assignee"),
-        A("--tag", action="append"), A("--task-type"), A("--estimate", help="unit:value, e.g. tokens:15000"), A("--status", choices=ITEM_STATUSES))
+        A("--tag", action="append"), A("--task-type"), A("--estimate", help="unit:value, e.g. tokens:15000"), A("--status", choices=ITEM_STATUSES),
+        A("--space", choices=["problem", "solution"]), A("--depends-on", action="append", help="id or ref of an item this one needs first"),
+        A("--thinking-tool", help="id of a thinking tool a module offers"))
     add("item set", c_item_set, "set fields (field=value); ready and done are human-only", A("id"), A("fields", nargs="+"))
     add("item move", c_item_move, "move an item to a status", A("id"), A("status", choices=ITEM_STATUSES))
+    add("item link", c_item_link, "link an item to another record", A("id"), A("--rel", required=True), A("--ref", required=True))
+    add("item next", c_item_next, "the next eligible item: ready, unblocked, dependencies done", A("--project"))
     add("item claim", c_item_claim, "take a ready, unblocked item (sets assignee and in-progress)", A("id"))
     add("item log", c_item_log, "append a dated line to the item's log", A("id"), A("text"))
     group("gate", "human-review gates")
@@ -542,6 +653,19 @@ def build_parser() -> argparse.ArgumentParser:
     add("gate reject", c_gate_decide(False), "reject a gate (human only)", A("id"), A("--reason"))
     group("question", "questions that wait for a person")
     add("question add", c_question_add, "ask a question; it appears in the Inbox", A("text"), A("--project"), A("--body"), A("--about"))
+    add("question ask", c_question_add, "ask a question; it appears in the Inbox (same as add)", A("text"), A("--project"), A("--body"), A("--about"))
+    group("decision", "decisions")
+    add("decision add", c_decision_add, "record a decision with its confidence label", A("--title", required=True),
+        A("--label", required=True, choices=["confirmed", "provisional", "proposed"]), A("--body"), A("--project"),
+        A("--supersedes", help="id of the decision this replaces"), A("--space", choices=["problem", "solution"]))
+    group("note", "notes")
+    add("note add", c_note_add, "add a note", A("--title", required=True), A("--body"), A("--tag", action="append"),
+        A("--space", choices=["problem", "solution"]), A("--project"))
+    add("note search", c_note_search, "find notes by text and tags", A("text", nargs="?", default=""), A("--tag", action="append"))
+    group("archive", "files kept by content hash")
+    add("archive put", c_archive_put, "archive a file", A("file"), A("--tag", action="append"), A("--caption"), A("--retention"))
+    add("archive list", c_archive_list, "list archived files")
+    add("archive verify", c_archive_verify, "re-hash every archived file")
     add("question list", c_question_list, "list questions", A("--open", action="store_true"))
     add("question answer", c_question_answer, "answer a question (human only)", A("id"), A("answer"))
     add("import", c_import, "dry-run or apply a bundle or ticket folder; --stage saves the plan for web review",
@@ -570,30 +694,57 @@ def build_parser() -> argparse.ArgumentParser:
     add("schema list", c_schema_list, "list schemas")
     add("schema print", c_schema_print, "print a schema", A("name"))
     add("schema validate", c_schema_validate, "validate a record file", A("path"))
-    add("example", c_example, "print a valid example record", A("type", choices=interchange.TYPES[:3]))
-    add("events", c_events, "tail the audit log", A("--limit", type=int, default=20), A("--actor-filter"))
+    add("example", c_example, "print a valid example record", A("type", choices=interchange.example_types()))
+    add("events", c_events, "tail the audit log", A("tail", nargs="?", choices=["tail"]), A("--limit", type=int, default=20), A("--actor-filter"), A("--since", help="only events at or after this timestamp"))
     add("serve", c_serve, "start the web UI and HTTP API", A("--host", default="127.0.0.1"), A("--port", type=int, default=8080))
     return p
 
 
+def _emit(doc: dict) -> None:
+    print(json.dumps(doc, default=str))
+
+
 def main(argv=None) -> int:
-    args = build_parser().parse_args(argv)
+    """Run one command. With --json stdout holds exactly one JSON document; the exit code is stable (see EXIT_CODES)."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    want_json = "--json" in argv
+    _STATE.update(store=None, warnings=[])
+    try:
+        args = build_parser().parse_args(argv)
+    except PMError as e:  # a usage error: exit 2, as JSON when asked
+        if want_json:
+            _emit(e.to_dict())
+        else:
+            print(f"error [{e.code}]: {e.message}" + (f"\nhint: {e.hint}" if e.hint else ""), file=sys.stderr)
+        return e.exit_code
+    except SystemExit as e:  # --help and --version exit 0 through argparse itself
+        return int(e.code or 0)
     try:
         data, text = args.fn(args)
         if args.cmd == "serve":
             return 0
         if args.json:
-            print(json.dumps({"ok": True, "data": data, "warnings": []}, default=str))
-        elif text:
-            print(text)
+            _emit({"ok": True, "data": data, "warnings": _STATE["warnings"], "events": list(_STATE["store"].emitted) if _STATE["store"] else []})
+        else:
+            for w in _STATE["warnings"]:
+                print(f"warning: {w}", file=sys.stderr)
+            if text:
+                print(text)
         return 0
     except PMError as e:
-        if getattr(args, "json", False):
-            print(json.dumps(e.to_dict(), default=str))
+        if args.json:
+            _emit(e.to_dict())
         else:
             print(f"error [{e.code}]: {e.message}" + (f"\nhint: {e.hint}" if e.hint else "") +
                   (f"\n{json.dumps(e.details, default=str)[:600]}" if e.details else ""), file=sys.stderr)
         return e.exit_code
+    except Exception as exc:  # anything unexpected is exit 1, with the same envelope
+        err = PMError("ERROR", f"Unexpected failure: {type(exc).__name__}: {str(exc)[:200]}", "Run pm doctor, then report the command that failed.")
+        if args.json:
+            _emit(err.to_dict())
+        else:
+            print(f"error [{err.code}]: {err.message}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

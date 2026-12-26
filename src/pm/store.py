@@ -74,6 +74,7 @@ class Store(KindsMixin):
         self.ws = self.root / "workspace"
         self.index_path = self.root / "index" / "pm.sqlite"
         self.registry = registry or Registry(self._module_paths())
+        self.emitted: list[str] = []  # ids of the events this object wrote, so a CLI call can report them
 
     def _module_paths(self) -> list[Path]:
         paths = default_paths()
@@ -329,6 +330,7 @@ class Store(KindsMixin):
         d.mkdir(parents=True, exist_ok=True)
         with open(d / f"{datetime.now(timezone.utc):%Y-%m}.jsonl", "a", encoding="utf-8") as fh:
             fh.write(json.dumps(line, default=str) + "\n")
+        self.emitted.append(eid)
         return eid
 
     def events(self, limit: int = 50, actor: str | None = None, ref: str | None = None) -> list[dict]:
