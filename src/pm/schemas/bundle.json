@@ -3,15 +3,49 @@
   "$id": "https://example.invalid/pm-format/1.0/bundle.json",
   "title": "PM bundle header",
   "type": "object",
-  "required": ["pm_format", "type", "id"],
+  "required": [
+    "pm_format",
+    "type",
+    "id"
+  ],
   "properties": {
-    "pm_format": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$" },
-    "type": { "const": "bundle" },
-    "id": { "type": "string", "minLength": 1 },
-    "source": { "type": "string" },
-    "mode": { "enum": ["upsert", "create-only"] },
-    "generated": { "type": "string" },
-    "description": { "type": "string" },
-    "records": { "type": "array", "items": { "type": "string" } }
+    "pm_format": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+$"
+    },
+    "type": {
+      "const": "bundle"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "source": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "mode": {
+      "enum": [
+        "upsert",
+        "create-only"
+      ]
+    },
+    "generated": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}([T ][0-9:.]+(Z|[+-][0-9:]+)?)?$"
+    },
+    "description": {
+      "type": "string"
+    },
+    "records": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      }
+    }
   }
 }

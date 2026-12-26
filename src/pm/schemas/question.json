@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/pm-format/1.0/question.json",
+  "title": "PM question",
+  "type": "object",
+  "required": [
+    "status"
+  ],
+  "properties": {
+    "type": {
+      "const": "question"
+    },
+    "project": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "item": {
+      "type": "string"
+    },
+    "question": {
+      "type": "string"
+    },
+    "context": {
+      "type": "string"
+    },
+    "answer": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "status": {
+      "enum": [
+        "open",
+        "answered",
+        "archived"
+      ]
+    },
+    "asked_by": {
+      "type": "string"
+    },
+    "answered_by": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

@@ -80,6 +80,30 @@
           "type": "string"
         }
       }
+    },
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "versioning": {
+      "type": "object",
+      "properties": {
+        "number_scheme": {
+          "enum": [
+            "semver",
+            "calver"
+          ]
+        },
+        "current": {
+          "type": "string"
+        },
+        "codename_list": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
     }
   }
 }

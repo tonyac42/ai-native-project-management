@@ -1,0 +1,33 @@
+{
+  "schema": "project",
+  "why": "1.1: group is text",
+  "record": {
+    "pm_format": "1.1",
+    "type": "project",
+    "id": "kitchen-timer",
+    "source": "example-agent",
+    "created": "2026-12-01",
+    "updated": "2026-12-02",
+    "title": "Kitchen timer",
+    "slug": "kitchen-timer",
+    "status": "active",
+    "module": null,
+    "project_type": "generic",
+    "autonomy": "propose",
+    "hidden": false,
+    "group": 7,
+    "system": false,
+    "origin": {
+      "kind": "import",
+      "ref": "brain:folder"
+    },
+    "x-pm": {
+      "local_fields": [
+        "title"
+      ]
+    },
+    "x-brain": {
+      "project_raw": "Kitchen Timer"
+    }
+  }
+}

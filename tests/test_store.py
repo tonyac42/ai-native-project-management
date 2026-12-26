@@ -220,7 +220,7 @@ def test_prompt_dialogue_and_run_records(store):
     store.project_new("demo", "Demo", AGENT)
     item = store.item_new("demo", "One", AGENT)
     p = store.record_new("prompt", "Scope a feature", AGENT, purpose="scope", status="draft")
-    t = store.record_new("dialogue", "Discovery chat", AGENT, project="demo", turns=[{"who": "a", "text": "hi"}])
+    t = store.record_new("dialogue", "Discovery chat", AGENT, project="demo", turns=[{"speaker": "a", "text": "hi"}])
     r = store.record_new("run", "Run one", AGENT, project="demo", agent="claude-code", item=item["ref"], prompt=p["ref"])
     assert (p["id"], t["id"], r["id"]) == ("P-0001", "T-0001", "R-0001") and r["status"] == "requested"
     with pytest.raises(PMError):

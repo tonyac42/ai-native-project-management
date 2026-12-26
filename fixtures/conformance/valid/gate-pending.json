@@ -1,0 +1,14 @@
+{
+  "schema": "gate",
+  "record": {
+    "pm_format": "1.1",
+    "type": "gate",
+    "id": "G-0001",
+    "source": "example-agent",
+    "created": "2026-12-01",
+    "updated": "2026-12-02",
+    "title": "Review the plan",
+    "project": "kitchen-timer",
+    "status": "pending"
+  }
+}

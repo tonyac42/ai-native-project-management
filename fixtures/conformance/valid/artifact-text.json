@@ -1,0 +1,20 @@
+{
+  "schema": "artifact",
+  "record": {
+    "pm_format": "1.1",
+    "type": "artifact",
+    "id": "A-0001",
+    "source": "example-agent",
+    "created": "2026-12-01",
+    "updated": "2026-12-02",
+    "title": "page.html",
+    "filename": "page.html",
+    "media_type": "text/html",
+    "size": 120,
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "retention": "review-after:2027-01-01",
+    "tags": [
+      "osint"
+    ]
+  }
+}

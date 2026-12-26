@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/pm-format/1.0/decision.json",
+  "title": "PM decision",
+  "type": "object",
+  "required": [
+    "label",
+    "title"
+  ],
+  "properties": {
+    "type": {
+      "const": "decision"
+    },
+    "label": {
+      "enum": [
+        "confirmed",
+        "provisional",
+        "proposed"
+      ]
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}([T ][0-9:.]+(Z|[+-][0-9:]+)?)?$"
+    },
+    "supersedes": {
+      "type": "string"
+    },
+    "superseded_by": {
+      "type": "string"
+    },
+    "project": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "space": {
+      "enum": [
+        "problem",
+        "solution"
+      ]
+    },
+    "thinking_tool": {
+      "type": "string"
+    }
+  }
+}

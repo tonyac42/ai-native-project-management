@@ -254,17 +254,25 @@ async def question_answer(qid: str, request: Request):
 
 def _plan_view(pl: dict) -> dict:
     keys = ("counts", "operations", "errors", "source", "projects_found", "skipped_files", "warnings", "blocking", "tombstoned",
-            "kept_local", "legacy_projects", "rules_error", "dry_run_only")
+            "kept_local", "legacy_projects", "rules_error", "dry_run_only", "conflicts")
     return {k: pl.get(k) for k in keys}
 
 
 @router.post("/import")
-async def import_(request: Request, dry_run: bool = True, apply: bool = False, stage: bool = False, allow_new_projects: bool = False):
+async def import_(request: Request, dry_run: bool = True, apply: bool = False, stage: bool = False, allow_new_projects: bool = False,
+                  on_conflict: str | None = None):
     """Check a bundle (the default), stage the plan for review (?stage=true), or apply it (?apply=true, human only)."""
     header, recs = interchange.read_bundle(text=(await request.body()).decode("utf-8"))
-    pl = importing.build_bundle_plan(store(), header, recs, interactive=stage, allow_new=allow_new_projects)
+    if on_conflict not in (None, "skip", "newer"):
+        raise PMError("USAGE", "on_conflict is skip or newer.")
+    rejected = interchange.quarantine(store(), header, recs, header.get("id") or "bundle")
+    pl = importing.build_bundle_plan(store(), header, recs, interactive=stage, allow_new=allow_new_projects, on_conflict=on_conflict or "report")
     out = _plan_view(pl)
     out["applied"] = None
+    out["rejected"] = rejected
+    if pl.get("unresolved_conflicts") and not apply:
+        raise PMError("CONFLICT", f"{pl['unresolved_conflicts']} record(s) are older than what is stored.",
+                      "Repeat with ?on_conflict=skip or ?on_conflict=newer.", details={"conflicts": pl["conflicts"][:20]})
     if stage:
         if pl["errors"] or pl.get("dry_run_only"):
             raise PMError("VALIDATION", "Nothing staged: the check found problems.", details=pl["errors"][:20] or pl.get("rules_error"))
@@ -273,6 +281,12 @@ async def import_(request: Request, dry_run: bool = True, apply: bool = False, s
     if apply:
         out["applied"] = interchange.apply(store(), pl, actor_of(request), header.get("id", "adhoc"))  # refused for agents
     return ok(out)
+
+
+@router.post("/inbox/scan")
+def inbox_scan(request: Request):
+    """Check the file-drop inbox: refused files move to rejected with a note. Nothing is applied."""
+    return ok(interchange.scan_inbox(store(), actor_of(request)))
 
 
 @router.get("/import/history")

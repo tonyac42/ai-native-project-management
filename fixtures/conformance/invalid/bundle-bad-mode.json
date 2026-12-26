@@ -1,0 +1,16 @@
+{
+  "schema": "bundle",
+  "why": "mode is upsert or create-only",
+  "record": {
+    "pm_format": "1.1",
+    "type": "bundle",
+    "id": "bundle-1",
+    "source": "claude-code",
+    "mode": "replace-project",
+    "generated": "2026-12-18T09:30:00Z",
+    "records": [
+      "project.md",
+      "items/0001.md"
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "schema": "prompt",
+  "why": "status is draft or ready",
+  "record": {
+    "pm_format": "1.1",
+    "type": "prompt",
+    "id": "P-0001",
+    "source": "example-agent",
+    "created": "2026-12-01",
+    "updated": "2026-12-02",
+    "title": "Feature request",
+    "purpose": "scope one feature",
+    "status": "final",
+    "version": 3,
+    "variables": [
+      "project.title"
+    ]
+  }
+}

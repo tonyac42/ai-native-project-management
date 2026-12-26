@@ -1,0 +1,25 @@
+{
+  "schema": "item",
+  "record": {
+    "pm_format": "1.1",
+    "type": "item",
+    "id": "0003",
+    "source": "example-agent",
+    "created": "2026-12-01",
+    "updated": "2026-12-02",
+    "title": "Extra fields",
+    "project": "kitchen-timer",
+    "kind": "task",
+    "status": "review",
+    "ready": false,
+    "future_field": {
+      "a": [
+        1,
+        2
+      ]
+    },
+    "x-vendor": {
+      "anything": true
+    }
+  }
+}

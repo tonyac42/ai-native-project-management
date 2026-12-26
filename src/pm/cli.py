@@ -360,6 +360,8 @@ def _import_text(pl: dict, applied: bool) -> str:
     if pl.get("skipped_files"):
         lines.append(f"Skipped {len(pl['skipped_files'])} file(s):")
         lines += [f"  {x['file']}: {x['reason']}" for x in pl["skipped_files"]]
+    lines += [f"conflict: {c['ref']} is older than the stored record ({c['incoming_updated']} against {c['stored_updated']})"
+              for c in pl.get("conflicts") or []]
     lines += [f"warning: {w}" for w in pl.get("warnings") or []]
     lines += [f"needs a decision: {b}" for b in pl.get("blocking") or []]
     for lp in pl.get("legacy_projects") or []:
@@ -369,10 +371,18 @@ def _import_text(pl: dict, applied: bool) -> str:
 
 def _plan_out(pl: dict, summary: bool) -> dict:
     keys = ("source", "projects_found", "skipped_files", "warnings", "blocking", "tombstoned", "kept_local", "legacy_projects",
-            "rules_error", "dry_run_only", "lazy_projects")
+            "rules_error", "dry_run_only", "lazy_projects", "conflicts")
     out = {"counts": pl["counts"], "errors": pl["errors"], "operations": pl["operations"] if not summary else [], "applied": None}
     out.update({k: pl.get(k) for k in keys})
     return out
+
+
+def _conflict_check(pl: dict, out: dict) -> None:
+    """Exit 6 when an incoming record is older than the stored one and the caller has not said what to do about it."""
+    if pl.get("unresolved_conflicts"):
+        raise PMError("CONFLICT", f"{pl['unresolved_conflicts']} record(s) are older than what is stored.",
+                      "Choose: pm import <path> --on-conflict skip (keep stored) or --on-conflict newer (the later record wins).",
+                      details={"counts": out["counts"], "conflicts": pl["conflicts"][:20]})
 
 
 def c_import(a):
@@ -392,19 +402,26 @@ def c_import(a):
             _import_text(pl, False) + f"\nReview: /import/plans/{doc['id']}"
     pmap = ticket_folder.load_map(a.project_map) if a.project_map else None
     pre_warn = ["--project-map is deprecated; run: pm rules import-map <file> once, then drop the option."] if a.project_map else []
-    if a.profile == "brain":
+    if a.dry_run and (a.apply or a.plan):
+        raise PMError("USAGE", "--dry-run and --apply cannot be used together.", "A dry run is the default; leave --dry-run out to apply.")
+    if a.profile in ("brain", "ticket-folder"):
         pl = importing.build_ticket_plan(st, a.path, interactive=a.interactive or a.stage, allow_new=a.allow_new_projects, project_map=pmap)
     else:
         if a.stdin:
             header, recs = interchange.read_bundle(text=sys.stdin.read())
         else:
             header, recs = interchange.read_bundle(path=a.path)
-        pl = importing.build_bundle_plan(st, header, recs, interactive=a.interactive or a.stage, allow_new=a.allow_new_projects)
+        rejected = interchange.quarantine(st, header, recs, Path(a.path).name if a.path else "stdin")
+        if rejected:
+            pre_warn += [f"Kept in the rejected folder with a note: {n}" for n in rejected]
+        pl = importing.build_bundle_plan(st, header, recs, interactive=a.interactive or a.stage, allow_new=a.allow_new_projects,
+                                         on_conflict=a.on_conflict or "report")
     pl["warnings"] = pre_warn + (pl.get("warnings") or [])
     out = _plan_out(pl, a.summary)
     if a.stage:
         if pl["errors"] or pl.get("dry_run_only"):
             raise PMError("VALIDATION", "Nothing staged: the check found problems.", details={"errors": pl["errors"][:20], "rules_error": pl.get("rules_error")})
+        _conflict_check(pl, out)
         doc = importing.stage(st, pl, actor)
         out.update(plan_id=doc["id"], review_url=f"/import/plans/{doc['id']}", expires=doc["expires"])
         return out, _import_text(pl, False) + f"\nStaged {doc['id']} (expires {doc['expires']}). Review and apply at /import/plans/{doc['id']}"
@@ -413,6 +430,8 @@ def c_import(a):
             raise PMError("VALIDATION", "Nothing applied: some records are invalid.", details=pl["errors"][:20])
         out["applied"] = interchange.apply(st, pl, actor, (pl.get("header") or {}).get("id", "adhoc"))
     text = _import_text(pl, bool(a.apply))
+    if not a.apply:
+        _conflict_check(pl, out)
     if pl["errors"] and not a.apply:
         raise PMError("VALIDATION", f"{len(pl['errors'])} record(s) invalid.", details={"plan": out["counts"], "errors": pl["errors"][:20]})
     return out, text
@@ -484,11 +503,23 @@ def c_sample_remove(a):
 
 def c_export(a):
     st = _store()
+    if not a.project and not a.all:
+        raise PMError("USAGE", "Export needs --project <slug> or --all.", "pm export --project <slug> [--out <dir>]")
     header, recs = interchange.export_project(st, a.project)
+    if a.out and a.format != "jsonl":
+        interchange.write_dir(header, recs, Path(a.out), st)
+        return {"out": a.out, "records": len(recs)}, f"Wrote {len(recs)} records to {a.out}."
     if a.out:
-        interchange.write_dir(header, recs, Path(a.out))
+        out = Path(a.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(interchange.to_jsonl(header, recs), encoding="utf-8")
         return {"out": a.out, "records": len(recs)}, f"Wrote {len(recs)} records to {a.out}."
     return {"header": header, "records": recs}, interchange.to_jsonl(header, recs)
+
+
+def c_inbox_scan(a):
+    r = interchange.scan_inbox(_store(), _actor(a))
+    return r, f"{len(r['staged'])} waiting, {len(r['rejected'])} moved to the rejected folder." + "".join(f"\n  {x['name']}: {x['why']}" for x in r["rejected"])
 
 
 def c_schema_list(a):
@@ -670,7 +701,9 @@ def build_parser() -> argparse.ArgumentParser:
     add("question answer", c_question_answer, "answer a question (human only)", A("id"), A("answer"))
     add("import", c_import, "dry-run or apply a bundle or ticket folder; --stage saves the plan for web review",
         A("path", nargs="?"), A("--stdin", action="store_true"),
-        A("--profile", choices=["native", "brain"], default="native"), A("--project-map", help="deprecated: use pm rules import-map"),
+        A("--profile", choices=["native", "brain", "ticket-folder"], default="native"),
+        A("--dry-run", action="store_true", help="check only (this is the default; --apply is needed to write)"),
+        A("--on-conflict", choices=["skip", "newer"], help="what to do with an incoming record that is older than the stored one"), A("--project-map", help="deprecated: use pm rules import-map"),
         A("--apply", action="store_true"), A("--summary", action="store_true", help="omit per-record operations"),
         A("--stage", action="store_true", help="save the dry-run plan under workspace/inbox/plans and print its review URL"),
         A("--interactive", action="store_true", help="propose decisions for messy names instead of putting them in Unsorted"),
@@ -689,7 +722,10 @@ def build_parser() -> argparse.ArgumentParser:
     add("sample status", c_sample_status, "say whether the sample project is loaded")
     add("sample load", c_sample_load, "load the sample project (human only)")
     add("sample remove", c_sample_remove, "move the sample project to the trash (human only)")
-    add("export", c_export, "export a project as a bundle", A("--project", required=True), A("--out"))
+    add("export", c_export, "export a project (or everything) as a bundle", A("--project"), A("--all", action="store_true", help="every project and record"),
+        A("--out", help="a directory (or a file with --format jsonl)"), A("--format", choices=["dir", "jsonl"], default="dir"))
+    group("inbox", "files dropped in the inbox")
+    add("inbox scan", c_inbox_scan, "check dropped files; refused ones move to rejected with a note (nothing is applied)")
     group("schema", "JSON Schemas")
     add("schema list", c_schema_list, "list schemas")
     add("schema print", c_schema_print, "print a schema", A("name"))

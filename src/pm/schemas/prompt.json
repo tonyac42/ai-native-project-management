@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/pm-format/1.0/prompt.json",
+  "title": "PM prompt template",
+  "type": "object",
+  "required": [
+    "purpose"
+  ],
+  "properties": {
+    "type": {
+      "const": "prompt"
+    },
+    "purpose": {
+      "type": "string"
+    },
+    "variables": {
+      "type": [
+        "array",
+        "object"
+      ]
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "ready"
+      ]
+    },
+    "module": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

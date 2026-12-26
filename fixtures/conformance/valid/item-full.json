@@ -1,0 +1,47 @@
+{
+  "schema": "item",
+  "record": {
+    "pm_format": "1.1",
+    "type": "item",
+    "id": "0002",
+    "source": "example-agent",
+    "created": "2026-12-01",
+    "updated": "2026-12-02",
+    "title": "Dark mode",
+    "project": "kitchen-timer",
+    "kind": "module:chunk",
+    "status": "in-progress",
+    "priority": "P1",
+    "estimate": {
+      "unit": "tokens",
+      "value": 15000
+    },
+    "assignee": "claude",
+    "ready": false,
+    "human-required": false,
+    "blocked": false,
+    "depends_on": [
+      "pm:item/0001"
+    ],
+    "stage": "do",
+    "space": "solution",
+    "task_type": "deep-work",
+    "effectivity": "high",
+    "due": "2026-12-24",
+    "tags": [
+      "a",
+      "b"
+    ],
+    "thinking_tool": "problem_space",
+    "links": [
+      {
+        "rel": "depends_on",
+        "ref": "pm:item/0001"
+      }
+    ],
+    "external_ids": {
+      "brain": "0042"
+    },
+    "body": "## Goal\nA fictional goal."
+  }
+}

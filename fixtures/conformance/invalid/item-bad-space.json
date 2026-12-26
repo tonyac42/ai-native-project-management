@@ -1,0 +1,18 @@
+{
+  "schema": "item",
+  "why": "space is problem or solution",
+  "record": {
+    "pm_format": "1.1",
+    "type": "item",
+    "id": "0001",
+    "source": "example-agent",
+    "created": "2026-12-01",
+    "updated": "2026-12-02",
+    "title": "Sketch the data model",
+    "project": "kitchen-timer",
+    "kind": "task",
+    "status": "backlog",
+    "ready": false,
+    "space": "middle"
+  }
+}

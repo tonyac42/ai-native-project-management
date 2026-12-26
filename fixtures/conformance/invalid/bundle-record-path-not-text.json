@@ -1,0 +1,15 @@
+{
+  "schema": "bundle",
+  "why": "records lists file names",
+  "record": {
+    "pm_format": "1.1",
+    "type": "bundle",
+    "id": "bundle-1",
+    "source": "claude-code",
+    "mode": "upsert",
+    "generated": "2026-12-18T09:30:00Z",
+    "records": [
+      3
+    ]
+  }
+}

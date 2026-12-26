@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/pm-format/1.0/run.json",
+  "title": "PM run",
+  "type": "object",
+  "required": [
+    "agent",
+    "item"
+  ],
+  "properties": {
+    "type": {
+      "const": "run"
+    },
+    "agent": {
+      "type": "string",
+      "minLength": 1
+    },
+    "item": {
+      "type": "string"
+    },
+    "prompt": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "required": [
+            "ref"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string"
+            },
+            "version": {
+              "type": "integer"
+            }
+          }
+        }
+      ]
+    },
+    "status": {
+      "enum": [
+        "requested",
+        "running",
+        "submitted",
+        "accepted",
+        "rejected"
+      ]
+    },
+    "result": {
+      "type": [
+        "string",
+        "object"
+      ]
+    },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "requested_by": {
+      "type": "string"
+    },
+    "approved_by": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "project": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    }
+  }
+}

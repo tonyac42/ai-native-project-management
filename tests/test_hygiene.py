@@ -185,6 +185,7 @@ def fixture_files():
     out = [p for p in (ROOT / "src/pm/samples").rglob("*") if p.is_file()]
     out += [ROOT / "config.example.yaml", ROOT / ".env.example", *(ROOT / "config").glob("*.example.*")]
     out += [p for p in (ROOT / "modules").rglob("*") if p.is_file()]
+    out += [p for p in (ROOT / "fixtures").rglob("*") if p.is_file()]
     out += [p for p in (ROOT / "tests").rglob("*") if p.is_file() and p.name != "test_hygiene.py" and "__pycache__" not in p.parts]
     return out
 

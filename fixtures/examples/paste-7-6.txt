@@ -1,0 +1,5 @@
+```pm-bundle
+{"pm_format":"1.0","type":"bundle","id":"b-1","source":"duet","mode":"upsert"}
+{"pm_format":"1.0","type":"question","id":"new-1","source":"duet","project":"kitchen-app","question":"Which platform first?","status":"open","created":"2026-12-18","updated":"2026-12-18"}
+{"pm_format":"1.0","type":"decision","id":"new-2","source":"duet","label":"proposed","title":"Start with Linux","created":"2026-12-18","updated":"2026-12-18"}
+```

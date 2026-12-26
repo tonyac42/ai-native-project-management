@@ -1,0 +1,12 @@
+{
+  "schema": "envelope",
+  "why": "type outside the record types",
+  "record": {
+    "pm_format": "1.1",
+    "type": "spaceship",
+    "id": "N-0002",
+    "source": "example-agent",
+    "created": "2026-12-18T09:30:00Z",
+    "updated": "2026-12-18T09:31:00+01:00"
+  }
+}

@@ -69,7 +69,9 @@ import made from placeholder names.
 ```
 src/pm/        core library, CLI, API, UI (no discipline words; a test enforces it)
 src/pm/adapters/   foreign-system adapters (ticket folder)
-src/pm/schemas/    JSON Schemas for the interchange format
+src/pm/schemas/    JSON Schemas for every record type and the bundle header
+fixtures/      synthetic conformance fixtures and the worked examples (reserved names only)
+docs/spec/     generic specification summary and the agent contract
 modules/       software, learning, writing (manifests only)
 src/pm/samples/    the bundled sample project
 scripts/       populate, host wrapper, private-string check
@@ -86,4 +88,4 @@ See `CONTRIBUTING.md`, `SECURITY.md` and `docs/spec/`.
 
 ## Status
 
-v0.2 is built: project lifecycle, import field ownership and rules, web hardening, the item page, Import review, Settings, Inbox and Approvals. There is no login of its own (put it behind a private gate), and there are no API tokens, prompts, runs or backups yet. See docs/screens.md for the pages and `scripts/walkthrough.py` for the acceptance walk-through.
+v0.2 is built: project lifecycle, import field ownership and rules, web hardening, the item page, Import review, Settings, Inbox and Approvals. Milestone M1 adds the full record set, the self-describing `pm` CLI (`pm help --json`), schemas with conformance fixtures, and hardened import and export. There is no login of its own (put it behind a private gate), and there are no API tokens, prompts, runs or backups yet. See docs/screens.md for the pages and `scripts/walkthrough.py` for the acceptance walk-through.

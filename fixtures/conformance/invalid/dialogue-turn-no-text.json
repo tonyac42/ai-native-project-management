@@ -1,0 +1,22 @@
+{
+  "schema": "dialogue",
+  "why": "every turn needs text",
+  "record": {
+    "pm_format": "1.1",
+    "type": "dialogue",
+    "id": "T-0001",
+    "source": "example-agent",
+    "created": "2026-12-01",
+    "updated": "2026-12-02",
+    "title": "Discovery chat",
+    "participants": [
+      "person",
+      "assistant"
+    ],
+    "turns": [
+      {
+        "speaker": "a"
+      }
+    ]
+  }
+}

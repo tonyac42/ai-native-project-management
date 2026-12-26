@@ -1,0 +1,17 @@
+{
+  "schema": "question",
+  "record": {
+    "pm_format": "1.1",
+    "type": "question",
+    "id": "Q-0031",
+    "source": "example-agent",
+    "created": "2026-12-01",
+    "updated": "2026-12-02",
+    "project": "kitchen-timer",
+    "item": "brain:item/0042",
+    "status": "open",
+    "asked_by": "claude",
+    "question": "Should dark mode follow the system theme?",
+    "body": "Answer:"
+  }
+}

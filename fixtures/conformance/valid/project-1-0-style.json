@@ -1,0 +1,14 @@
+{
+  "schema": "project",
+  "record": {
+    "pm_format": "1.0",
+    "type": "project",
+    "id": "old-style",
+    "source": "example-agent",
+    "created": "2026-12-01",
+    "updated": "2026-12-02",
+    "title": "Old style",
+    "slug": "old-style",
+    "status": "paused"
+  }
+}

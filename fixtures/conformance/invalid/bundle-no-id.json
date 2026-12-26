@@ -1,0 +1,15 @@
+{
+  "schema": "bundle",
+  "why": "id is required",
+  "record": {
+    "pm_format": "1.1",
+    "type": "bundle",
+    "source": "claude-code",
+    "mode": "upsert",
+    "generated": "2026-12-18T09:30:00Z",
+    "records": [
+      "project.md",
+      "items/0001.md"
+    ]
+  }
+}

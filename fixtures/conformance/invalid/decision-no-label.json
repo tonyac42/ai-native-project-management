@@ -1,0 +1,14 @@
+{
+  "schema": "decision",
+  "why": "label is required",
+  "record": {
+    "pm_format": "1.1",
+    "type": "decision",
+    "id": "D-0003",
+    "source": "example-agent",
+    "created": "2026-12-01",
+    "updated": "2026-12-02",
+    "title": "Dark mode follows the system theme",
+    "date": "2026-12-11"
+  }
+}

@@ -162,10 +162,18 @@ def _dirty(project, cfg: dict) -> bool:
 
 
 def build_bundle_plan(st, header: dict, recs: list[dict], *, interactive: bool = False, allow_new: bool = False,
-                      choices: dict | None = None, mode: str = "upsert") -> dict:
+                      choices: dict | None = None, mode: str = "upsert", on_conflict: str = "report") -> dict:
     """Dry-run a bundle. Item project values that are clean slugs are references and are checked as before; values that
     are not slug-shaped, or are placeholders, are raw names and go through the same rules as a ticket folder."""
     header = dict(header or {})
+    structural = []  # records that cannot even be named are reported as invalid before anything else looks at them
+    keep = []
+    for n, r in enumerate(recs, 1):
+        if isinstance(r, dict) and isinstance(r.get("type"), str) and isinstance(r.get("id"), (str, int)) and not isinstance(r.get("id"), bool):
+            keep.append(r)
+        else:
+            structural.append({"index": n, "errors": ["a record needs a text type and an id"]})
+    recs = keep
     source = header.get("source") or "pm"
     doc, err = rules.load_safe(st)
     cfg = rules.source_config(doc, source)
@@ -183,7 +191,10 @@ def build_bundle_plan(st, header: dict, recs: list[dict], *, interactive: bool =
         fresh = [p for p in res["projects"] if p["id"] not in declared]  # a project the bundle declares is not emitted twice
         out = [r for r in recs if (r.get("ref") or records.ref_of(r)) not in drop] + fresh + res["items"]
         xi.update(projects_found=res["rows"], warnings=res["warnings"], blocking=res["blocking"], tombstoned=res["tombstoned"])
-    pl = interchange.plan(st, out, {**header, "x-import": xi}, mode)
+    pl = interchange.plan(st, out, {**header, "x-import": xi}, mode, on_conflict)
+    if structural:
+        pl["errors"] = [*structural, *pl["errors"]]
+        pl["counts"]["invalid"] = len(pl["errors"])
     pl["payload"] = {"kind": "bundle", "header": header, "records": recs, "interactive": interactive, "allow_new": allow_new, "mode": mode}
     pl["header"] = header
     return _finish(st, pl, doc, err, cfg)

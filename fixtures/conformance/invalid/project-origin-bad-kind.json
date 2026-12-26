@@ -1,0 +1,32 @@
+{
+  "schema": "project",
+  "why": "1.1: origin.kind is manual, import, sample or merge",
+  "record": {
+    "pm_format": "1.1",
+    "type": "project",
+    "id": "kitchen-timer",
+    "source": "example-agent",
+    "created": "2026-12-01",
+    "updated": "2026-12-02",
+    "title": "Kitchen timer",
+    "slug": "kitchen-timer",
+    "status": "active",
+    "module": null,
+    "project_type": "generic",
+    "autonomy": "propose",
+    "hidden": false,
+    "group": "home",
+    "system": false,
+    "origin": {
+      "kind": "teleport"
+    },
+    "x-pm": {
+      "local_fields": [
+        "title"
+      ]
+    },
+    "x-brain": {
+      "project_raw": "Kitchen Timer"
+    }
+  }
+}

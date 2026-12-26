@@ -152,10 +152,15 @@ class Store(KindsMixin):
             self._upsert(c, rec, p)
         return why
 
+    def record_files(self) -> list[Path]:
+        """Every record file in the workspace, sorted. The inbox is left out: what waits or was rejected there is not a record yet."""
+        inbox = self.ws / "inbox"
+        return sorted(p for p in self.ws.rglob("*.md") if inbox not in p.parents) if self.ws.exists() else []
+
     def unreadable(self) -> list[dict]:
         """Record files that cannot be read, without touching the index: [{path, message}] (used by `pm doctor`)."""
         out = []
-        for p in sorted(self.ws.rglob("*.md")) if self.ws.exists() else []:
+        for p in self.record_files():
             _, why = self._read_record(p)
             if why:
                 out.append({"path": str(p.relative_to(self.ws)), "message": why})
@@ -168,7 +173,7 @@ class Store(KindsMixin):
         n, bad = 0, []
         with c:
             c.execute("DELETE FROM records")
-            for p in sorted(self.ws.rglob("*.md")):
+            for p in self.record_files():
                 msg = self._index_file(c, p)
                 if msg is None:
                     n += 1

@@ -1,0 +1,10 @@
+pm_format: "1.0"
+type: bundle
+id: bundle-2026-12-18-kitchen-app
+source: claude-code
+generated: 2026-12-18T09:30:00Z
+mode: upsert
+description: Seeding an already-started project from its repo notes
+records:
+  - project.md
+  - items/0002-write-importer.md

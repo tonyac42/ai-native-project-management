@@ -1,0 +1,27 @@
+{
+  "schema": "dialogue",
+  "record": {
+    "pm_format": "1.1",
+    "type": "dialogue",
+    "id": "T-0001",
+    "source": "example-agent",
+    "created": "2026-12-01",
+    "updated": "2026-12-02",
+    "title": "Discovery chat",
+    "participants": [
+      "person",
+      "assistant"
+    ],
+    "turns": [
+      {
+        "speaker": "person",
+        "ts": "2026-12-18T09:00:00Z",
+        "text": "Hello"
+      },
+      {
+        "speaker": "assistant",
+        "text": "Hi"
+      }
+    ]
+  }
+}

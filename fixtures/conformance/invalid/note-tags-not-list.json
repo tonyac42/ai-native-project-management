@@ -1,0 +1,16 @@
+{
+  "schema": "note",
+  "why": "tags is a list",
+  "record": {
+    "pm_format": "1.1",
+    "type": "note",
+    "id": "N-0001",
+    "source": "example-agent",
+    "created": "2026-12-01",
+    "updated": "2026-12-02",
+    "tags": "idea",
+    "space": "problem",
+    "zk_id": "20261218093000",
+    "body": "Why files."
+  }
+}

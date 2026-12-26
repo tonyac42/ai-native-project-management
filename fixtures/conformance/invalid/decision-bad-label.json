@@ -1,0 +1,15 @@
+{
+  "schema": "decision",
+  "why": "label is confirmed, provisional or proposed",
+  "record": {
+    "pm_format": "1.1",
+    "type": "decision",
+    "id": "D-0003",
+    "source": "example-agent",
+    "created": "2026-12-01",
+    "updated": "2026-12-02",
+    "title": "Dark mode follows the system theme",
+    "label": "sure",
+    "date": "2026-12-11"
+  }
+}

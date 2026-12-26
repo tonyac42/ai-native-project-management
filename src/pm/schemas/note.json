@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/pm-format/1.0/note.json",
+  "title": "PM note",
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "note"
+    },
+    "zk_id": {
+      "type": "string"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "space": {
+      "enum": [
+        "problem",
+        "solution"
+      ]
+    },
+    "project": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "thinking_tool": {
+      "type": "string"
+    }
+  }
+}

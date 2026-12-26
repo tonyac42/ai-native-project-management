@@ -10,8 +10,17 @@ from pathlib import Path
 import yaml
 
 
+MAX_FRONT_MATTER = 256 * 1024  # bytes of YAML a record may carry in front matter
+
+
 class _Loader(yaml.SafeLoader):
-    """YAML loader that keeps dates as strings and never reads 0042 as an octal number."""
+    """YAML loader that keeps dates as strings and never reads 0042 as an octal number. It refuses aliases
+    (`*name`), so a small file cannot expand into a huge structure (the "billion laughs" attack)."""
+
+    def compose_node(self, parent, index):
+        if self.check_event(yaml.events.AliasEvent):
+            raise yaml.YAMLError("YAML aliases are not allowed in records")
+        return super().compose_node(parent, index)
 
 
 _Loader.yaml_implicit_resolvers = {
@@ -34,6 +43,8 @@ def parse(text: str) -> dict:
     m = _FM.match(text)
     if not m:
         return {"body": text}
+    if len(m.group(1)) > MAX_FRONT_MATTER:
+        raise ValueError("front matter is too large")
     fm = yaml.load(m.group(1), Loader=_Loader) or {}
     if not isinstance(fm, dict):
         raise ValueError("front matter must be a mapping")

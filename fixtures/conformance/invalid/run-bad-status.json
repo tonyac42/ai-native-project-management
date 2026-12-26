@@ -1,0 +1,21 @@
+{
+  "schema": "run",
+  "why": "status outside the run vocabulary",
+  "record": {
+    "pm_format": "1.1",
+    "type": "run",
+    "id": "run-0007",
+    "source": "example-agent",
+    "created": "2026-12-01",
+    "updated": "2026-12-02",
+    "title": "Implement item 0042",
+    "agent": "claude-code",
+    "item": "pm:item/0042",
+    "prompt": {
+      "ref": "pm:prompt/feature-request",
+      "version": 3
+    },
+    "status": "flying",
+    "requested_by": "human"
+  }
+}
