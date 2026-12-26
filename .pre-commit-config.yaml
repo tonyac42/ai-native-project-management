@@ -1,0 +1,14 @@
+# Install with: pre-commit install
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.18.4
+    hooks:
+      - id: gitleaks
+  - repo: local
+    hooks:
+      - id: check-no-private
+        name: no private values in tracked files
+        entry: sh scripts/check-no-private.sh
+        language: system
+        pass_filenames: false
+        always_run: true

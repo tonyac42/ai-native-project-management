@@ -1,4 +1,6 @@
-# PM app (v0.2 in progress)
+# AI Native Project Management
+
+Repository slug: `ai-native-project-management`. Licence: MIT (see `LICENSE`).
 
 A domain-agnostic, AI-drivable project manager. The core knows projects, items, phases, human-review gates,
 events and an interchange format. Everything discipline-specific lives in **modules** (data files), so the same core
@@ -74,7 +76,14 @@ scripts/       populate, host wrapper, private-string check
 tests/
 ```
 
+## Checks
+
+```
+make check        # tests, then the private-value scan over the tree and the whole git history
+```
+
+See `CONTRIBUTING.md`, `SECURITY.md` and `docs/spec/`.
+
 ## Status
 
 v0.2 is built: project lifecycle, import field ownership and rules, web hardening, the item page, Import review, Settings, Inbox and Approvals. There is no login of its own (put it behind a private gate), and there are no API tokens, prompts, runs or backups yet. See docs/screens.md for the pages and `scripts/walkthrough.py` for the acceptance walk-through.
-The licence is not chosen yet.

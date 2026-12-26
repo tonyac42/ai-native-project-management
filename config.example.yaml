@@ -1,0 +1,7 @@
+# Copy to config/config.yaml (gitignored) and edit. Placeholders only; never put a real value here.
+base_url: https://pm.example.invalid      # the address people use to reach the app
+data_dir: /data                           # container path; the real drive is mounted here
+backup_dir: /path/to/backups
+module_path: modules:/data/modules
+actor_class: agent                        # default class for CLI callers
+require_sentinel: true                    # refuse to start unless the data directory has its sentinel
